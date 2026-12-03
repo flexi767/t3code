@@ -485,15 +485,27 @@ fn backup_at(db: &Path, dest: &Path) -> Result<()> {
     // A retry runs after migrations, so only the first snapshot can restore the old version.
     if db.exists() && !saved.exists() {
         let partial = dest.join("statev2.sqlite.partial");
-        let open = sqlite_read_args(db);
+        let _ = fs::remove_file(&partial);
+        // Never use `?immutable=1` here: a writer that opens the database mid-backup would corrupt
+        // an unlocked snapshot silently. Standard `.backup` uses SQLite locking and replays WAL.
         run(
             "sqlite3",
             &[
-                open[0].as_str(),
-                open[1].as_str(),
+                "-batch",
+                "-cmd",
+                ".timeout 30000",
+                s(db),
                 &format!(".backup {}", quote(s(&partial))),
             ],
         )?;
+        let check = output(
+            "sqlite3",
+            &["-batch", "-readonly", s(&partial), "PRAGMA quick_check;"],
+        )?;
+        if check.trim() != "ok" {
+            let _ = fs::remove_file(&partial);
+            return Err(format!("Database backup failed quick_check: {check}").into());
+        }
         fs::rename(partial, saved)?;
     }
     Ok(())
@@ -673,7 +685,8 @@ fn stray_owner(record: &str, command_of: impl Fn(u32) -> Option<String>) -> Opti
         .then_some(pid)
 }
 fn is_t3_server(command: &str) -> bool {
-    command.contains("/runtime/versions/") && command.contains(" serve")
+    (command.contains("/runtime/versions/") && command.contains(" serve"))
+        || (command.contains(DESKTOP_APP) && command.contains("/apps/server/dist/bin.mjs"))
 }
 fn process_command(pid: u32) -> Option<String> {
     output("ps", &["-o", "command=", "-p", &pid.to_string()])
@@ -984,16 +997,29 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
     runtime_ready(ver)?;
     distributor::desktop_ready(ver)?;
     let db = state_db()?;
+    let runtime_record = db.with_file_name("server-runtime.json");
     quit_desktop()?;
+    stop_stray_owner(&runtime_record)?;
     backup_at(&db, &saved)?;
+    // If the old app was reopened during the database backup, quit it again before swapping
+    // bundles so `open` cannot focus a lingering old-version instance.
+    if desktop_running()? {
+        quit_desktop()?;
+        stop_stray_owner(&runtime_record)?;
+    }
     replace_desktop(&built, &aside)?;
     let previous_link = fs::read_link(&launcher).ok();
     link_cli(ver)?;
+    if desktop_running()? {
+        quit_desktop()?;
+        stop_stray_owner(&runtime_record)?;
+    }
     run("open", &[s(&installed)])?;
     let Err(failure) = verify(ver) else {
         return Ok(());
     };
     quit_desktop()?;
+    stop_stray_owner(&runtime_record)?;
     fs::remove_dir_all(&installed)?;
     fs::rename(&aside, &installed)?;
     restore_database(&db, &saved)?;
@@ -1536,7 +1562,14 @@ mod tests {
         let record = r#"{"pid":6236,"port":3773}"#;
         let ssh_launched =
             |_| Some("/h/.t3/runtime/versions/1.0.0/t3 serve --host 127.0.0.1 --port 3773".into());
+        let desktop_backend = |_| {
+            Some(
+                "/Applications/T3 Code (Beta).app/Contents/MacOS/T3 Code (Beta) /Applications/T3 Code (Beta).app/Contents/Resources/app.asar/apps/server/dist/bin.mjs --bootstrap-fd 3"
+                    .into(),
+            )
+        };
         assert_eq!(stray_owner(record, ssh_launched), Some(6236));
+        assert_eq!(stray_owner(record, desktop_backend), Some(6236));
         assert_eq!(stray_owner(record, |_| None), None);
         assert_eq!(
             stray_owner(record, |_| Some("/usr/bin/vim notes".into())),
