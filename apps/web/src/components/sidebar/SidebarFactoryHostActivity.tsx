@@ -89,14 +89,20 @@ export function FactoryHostActivityRows({
           const runId = thread?.runtime?.activeRunId;
           const ref = scopeThreadRef(environment.environmentId, threadId);
           return (
-            <li key={threadId}>
+            <li
+              className="min-w-0 [--inline-button-text-align:start] [--inline-button-white-space:normal]"
+              key={threadId}
+            >
               <InlineButton
+                className="max-w-full"
                 render={
                   <Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />
                 }
                 onClick={onNavigate}
               >
-                {thread ? gt`Supervisor · ${{ title: thread.title }}` : gt`Supervisor`}
+                <span className="min-w-0 wrap-anywhere">
+                  {thread ? gt`Supervisor · ${{ title: thread.title }}` : gt`Supervisor`}
+                </span>
               </InlineButton>
               {runId ? <span className="break-all">{gt` · Run ${{ runId }}`}</span> : null}
             </li>
