@@ -1,8 +1,10 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { render } from "../../../test/render";
+import { formatNumericDateTime } from "../../timestampFormat";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostStats } from "./SidebarHostStats";
@@ -143,7 +145,11 @@ describe("SidebarHostStats", () => {
     const popup = page.getByRole("dialog", { name: "Host stats" });
     await expect.element(popup.getByText("Fleet update blocked by one turn")).toBeVisible();
     await expect.element(popup.getByText(/Waiting for your input/)).toBeVisible();
-    await expect.element(popup.getByText(/Started/).first()).toBeVisible();
+    const started = formatNumericDateTime(
+      "2026-12-03T19:00:00Z",
+      DEFAULT_CLIENT_SETTINGS.timestampFormat,
+    );
+    await expect.element(popup.getByText(`Started ${started}`, { exact: false })).toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "Decide database migration" }))
       .toHaveAttribute("href", "/r/needs-input");

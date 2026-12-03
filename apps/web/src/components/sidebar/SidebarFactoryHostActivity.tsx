@@ -4,11 +4,13 @@ import { AuthDiagnosticsReadScope, type FactoryHostActivity } from "@t3tools/con
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { formatNumericDateTime } from "../../timestampFormat";
 import { InlineButton } from "../ui/button";
 
 const FACTORY_DASHBOARD = "https://sf.topkoli.com";
@@ -67,6 +69,7 @@ export function FactoryHostActivityRows({
   onNavigate: () => void;
 }) {
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const supervisors = activity.supervisors.filter(({ host }) =>
     isHost(environment, normalizedHost(host)),
   );
@@ -114,10 +117,7 @@ export function FactoryHostActivityRows({
               </InlineButton>
               {" · "}
               <time dateTime={failure.at}>
-                {new Date(failure.at).toLocaleTimeString(undefined, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {formatNumericDateTime(failure.at, timestampFormat)}
               </time>
             </li>
           );
