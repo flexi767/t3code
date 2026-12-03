@@ -9,6 +9,10 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostStats } from "./SidebarHostStats";
 
+vi.mock("../../hooks/useNowSecond", () => ({
+  useNowSecond: () => Date.parse("2026-12-03T19:17:00Z"),
+}));
+
 vi.mock("../../state/environments", () => ({
   useEnvironments: () => ({
     environments: [
@@ -119,7 +123,9 @@ describe("SidebarHostStats", () => {
       "2026-12-03T19:00:00Z",
       DEFAULT_CLIENT_SETTINGS.timestampFormat,
     );
-    await expect.element(popup.getByText(`Started ${started}`, { exact: false })).toBeVisible();
+    await expect
+      .element(popup.getByText(`Waiting 17m · Started ${started.replace(", ", " ")}`))
+      .toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "Decide database migration" }))
       .toHaveAttribute("href", "/r/needs-input");
@@ -132,7 +138,7 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Verify a patch" }))
       .toHaveAttribute("href", "/s/running");
-    await expect.element(popup.getByText("Running ·", { exact: false })).toBeVisible();
+    await expect.element(popup.getByText(/^Running 15m · Started /)).toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "CI · Verify" }))
       .toHaveAttribute("href", "/workflows?env=r&run=workflow-1");
