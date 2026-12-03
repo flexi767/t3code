@@ -225,7 +225,10 @@ export function FleetHostRows({
   stats?: boolean;
   onNavigate: () => void;
 }) {
-  const { environments } = useEnvironments();
+  const { environments: catalog } = useEnvironments();
+  const environments = catalog.filter(
+    (environment) => environment.label.trim().toLowerCase() !== "j",
+  );
   const factoryActivity = useFactoryHostActivity(environments, stats);
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
   for (const thread of useThreadShells(stats)) {

@@ -13,6 +13,7 @@ vi.mock("../../state/environments", () => ({
       { environmentId: "r", label: "R", connection: { phase: "connected" } },
       { environmentId: "s", label: "S", connection: { phase: "connected" } },
       { environmentId: "k", label: "K", connection: { phase: "offline" } },
+      { environmentId: "j", label: "J", connection: { phase: "offline" } },
     ],
   }),
 }));
@@ -162,6 +163,10 @@ describe("SidebarHostStats", () => {
     await expect.element(popup.getByText("No fleet update blockers")).not.toBeInTheDocument();
     await expect.element(popup.getByText("Stale activity")).not.toBeInTheDocument();
     await expect.element(popup.getByText("Disconnected", { exact: true })).toBeVisible();
+    await expect.element(popup.getByRole("link", { name: "K", exact: true })).toBeVisible();
+    await expect
+      .element(popup.getByRole("link", { name: "J", exact: true }))
+      .not.toBeInTheDocument();
     await expect
       .element(popup.getByRole("link", { name: "Supervisor · Verify a patch" }))
       .toHaveAttribute("href", "/s/running");
