@@ -498,9 +498,10 @@ fn backup_at(db: &Path, dest: &Path) -> Result<()> {
                 &format!(".backup {}", quote(s(&partial))),
             ],
         )?;
+        let open = sqlite_read_args(&partial);
         let check = output(
             "sqlite3",
-            &["-batch", "-readonly", s(&partial), "PRAGMA quick_check;"],
+            &[open[0].as_str(), open[1].as_str(), "PRAGMA quick_check;"],
         )?;
         if check.trim() != "ok" {
             let _ = fs::remove_file(&partial);
@@ -758,7 +759,15 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
         return control.verify(ver);
     }
     control.stop()?;
-    backup_at(&paths.db, &paths.backup)?;
+    if let Err(backup) = backup_at(&paths.db, &paths.backup) {
+        control
+            .start()
+            .and_then(|()| control.verify(&previous))
+            .map_err(|restart| {
+                format!("Backup failed ({backup}); previous service failed to restart: {restart}")
+            })?;
+        return Err(backup);
+    }
     fs::copy(
         &paths.service,
         paths
@@ -1000,7 +1009,12 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
     let runtime_record = db.with_file_name("server-runtime.json");
     quit_desktop()?;
     stop_stray_owner(&runtime_record)?;
-    backup_at(&db, &saved)?;
+    if let Err(backup) = backup_at(&db, &saved) {
+        run("open", &[s(&installed)]).map_err(|restart| {
+            format!("Backup failed ({backup}); previous app failed to reopen: {restart}")
+        })?;
+        return Err(backup);
+    }
     // If the old app was reopened during the database backup, quit it again before swapping
     // bundles so `open` cannot focus a lingering old-version instance.
     if desktop_running()? {
@@ -1938,6 +1952,31 @@ mod tests {
             state: dir.join("service-state.json"),
         }
     }
+    #[test]
+    fn a_failed_backup_restarts_the_previous_service_without_switching() {
+        let dir = temporary("backup-failure");
+        let db = run_database(&dir);
+        let paths = switch_fixture(&dir, &db);
+        fs::write(&paths.backup, "not a directory").unwrap();
+        let control = FakeService {
+            db,
+            bad_version: "",
+            stuck_stop: false,
+            log: Default::default(),
+        };
+        assert!(switch_service("2.0.0-preview.20260101.1", &paths, &control).is_err());
+        assert_eq!(
+            *control.log.borrow(),
+            ["stop", "start", "verify 1.0.0-preview.20260101.1"]
+        );
+        assert!(
+            fs::read_to_string(&paths.service)
+                .unwrap()
+                .contains("1.0.0-preview.20260101.1")
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn a_version_that_never_comes_up_restores_service_link_and_database() {
         let dir = temporary("rollback");
