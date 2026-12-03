@@ -4,7 +4,7 @@ import {
   resolveThreadWorkingStartedAt,
   threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
-import type { EnvironmentId, FleetRolloutBlockers } from "@t3tools/contracts";
+import type { EnvironmentId, FactoryHostActivity, FleetRolloutBlockers } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { ActivityIcon } from "lucide-react";
@@ -20,6 +20,7 @@ import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
+import { FactoryHostActivityRows, useFactoryHostActivity } from "./SidebarFactoryHostActivity";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
 
 const reasons = {
@@ -117,11 +118,13 @@ function HostRow({
   environment,
   stats,
   activeThreads,
+  factoryActivity,
   onNavigate,
 }: {
   environment: EnvironmentPresentation;
   stats: boolean;
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
+  factoryActivity: FactoryHostActivity | null;
   onNavigate: () => void;
 }) {
   const gt = useGT();
@@ -203,6 +206,14 @@ function HostRow({
           ))}
         </ul>
       ) : null}
+      {factoryActivity ? (
+        <FactoryHostActivityRows
+          activity={factoryActivity}
+          environment={environment}
+          activeThreads={connected ? activeThreads : []}
+          onNavigate={onNavigate}
+        />
+      ) : null}
     </section>
   );
 }
@@ -215,6 +226,7 @@ export function FleetHostRows({
   onNavigate: () => void;
 }) {
   const { environments } = useEnvironments();
+  const factoryActivity = useFactoryHostActivity(environments, stats);
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
   for (const thread of useThreadShells(stats)) {
     if (!threadRuntimeIsActive(thread.runtime)) continue;
@@ -236,6 +248,7 @@ export function FleetHostRows({
           environment={environment}
           stats={stats}
           activeThreads={activeByHost.get(environment.environmentId) ?? []}
+          factoryActivity={factoryActivity}
           onNavigate={onNavigate}
         />
       ))}

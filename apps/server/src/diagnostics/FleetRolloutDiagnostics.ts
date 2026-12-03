@@ -1,4 +1,4 @@
-import { FleetRolloutBlockers } from "@t3tools/contracts";
+import { FactoryHostActivity, FleetRolloutBlockers } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
@@ -13,10 +14,22 @@ import * as ProcessRunner from "../processRunner.ts";
 
 export class FleetRolloutDiagnostics extends Context.Service<
   FleetRolloutDiagnostics,
-  { readonly blockers: Effect.Effect<FleetRolloutBlockers | null> }
+  {
+    readonly blockers: Effect.Effect<FleetRolloutBlockers | null>;
+    readonly factoryActivity: Effect.Effect<FactoryHostActivity | null>;
+  }
 >()("t3/diagnostics/FleetRolloutDiagnostics") {}
 
 const decodeBlockers = Schema.decodeUnknownEffect(Schema.fromJsonString(FleetRolloutBlockers));
+
+const readFactoryActivity = HttpClient.get("http://127.0.0.1:43002/api/t3/host-activity").pipe(
+  Effect.flatMap(HttpClientResponse.filterStatusOk),
+  Effect.flatMap(HttpClientResponse.schemaBodyJson(FactoryHostActivity)),
+  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+  Effect.timeout("3 seconds"),
+  Effect.orElseSucceed(() => null),
+  Effect.provide(FetchHttpClient.layer),
+);
 
 const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
   const { dbPath } = yield* ServerConfig.ServerConfig;
@@ -50,6 +63,7 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
 
   return FleetRolloutDiagnostics.of({
     blockers: blockers().pipe(Effect.orElseSucceed(() => null)),
+    factoryActivity: readFactoryActivity,
   });
 });
 

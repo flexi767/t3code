@@ -65,10 +65,16 @@ vi.mock("../../state/server", async (importOriginal) => {
     serverEnvironment: {
       ...actual.serverEnvironment,
       fleetRolloutBlockers: ({ environmentId }: { environmentId: string }) => environmentId,
+      factoryHostActivity: ({ environmentId }: { environmentId: string }) =>
+        environmentId === "r" ? "factory" : null,
       liveHostResources: () => "resources",
     },
   };
 });
+vi.mock("../../state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/session")>()),
+  useEnvironmentScope: () => true,
+}));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (source: string | null) => ({
     data:
@@ -92,7 +98,30 @@ vi.mock("../../state/query", () => ({
                 cpuUtilization: 0.21,
                 diskFreeBytes: 100 * 1024 ** 3,
               }
-            : null,
+            : source === "factory"
+              ? {
+                  version: 1,
+                  supervisors: [{ host: "s", threadId: "running" }],
+                  failures: [
+                    {
+                      kind: "verify",
+                      host: "s",
+                      id: "verify-1",
+                      issue: 42,
+                      project: "caria",
+                      at: "2026-12-03T19:02:00Z",
+                    },
+                    {
+                      kind: "landing",
+                      host: "r",
+                      id: "42-a",
+                      issue: 42,
+                      project: "sf",
+                      at: "2026-12-03T19:03:00Z",
+                    },
+                  ],
+                }
+              : null,
     isPending: false,
     error: null,
   }),
@@ -124,7 +153,7 @@ describe("SidebarHostStats", () => {
       .element(popup.getByText("Mem 6.0 of 16.0 GB · 21% CPU · 100 GB disk free").first())
       .toBeVisible();
     await expect
-      .element(popup.getByRole("link", { name: "Verify a patch" }))
+      .element(popup.getByRole("link", { name: "Verify a patch", exact: true }))
       .toHaveAttribute("href", "/s/running");
     await expect.element(popup.getByText("Running ·", { exact: false })).toBeVisible();
     await expect
@@ -133,5 +162,18 @@ describe("SidebarHostStats", () => {
     await expect.element(popup.getByText("No fleet update blockers")).not.toBeInTheDocument();
     await expect.element(popup.getByText("Stale activity")).not.toBeInTheDocument();
     await expect.element(popup.getByText("Disconnected", { exact: true })).toBeVisible();
+    await expect
+      .element(popup.getByRole("link", { name: "Supervisor · Verify a patch" }))
+      .toHaveAttribute("href", "/s/running");
+    await expect.element(popup.getByText("· Run run-2")).toBeVisible();
+    await expect
+      .element(popup.getByRole("link", { name: "Failed verify · caria #42" }))
+      .toHaveAttribute("href", "https://sf.topkoli.com/verify/verify-1");
+    await expect
+      .element(popup.getByRole("link", { name: "Failed landing · sf #42" }))
+      .toHaveAttribute(
+        "href",
+        "https://sf.topkoli.com/landings?host=r&issue=42&project=sf&result=failed&landing=42-a",
+      );
   });
 });
