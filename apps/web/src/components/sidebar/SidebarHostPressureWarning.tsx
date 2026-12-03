@@ -214,6 +214,7 @@ export function HostActivityElapsed(props: {
   readonly environmentId: EnvironmentId;
   readonly since: number | null;
   readonly kind: "pressure" | "agent" | "request";
+  readonly phase?: string | undefined;
 }) {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -227,6 +228,17 @@ export function HostActivityElapsed(props: {
     toServerClock(props.environmentId, now) - since,
     messages,
   );
+  if (props.phase !== undefined) {
+    const phase = props.phase;
+    const compactStart = started.replace(", ", " ");
+    return (
+      <time dateTime={dateTime}>
+        {props.kind === "request"
+          ? gt`${{ phase }} ${{ duration }} · Requested ${{ started: compactStart }}`
+          : gt`${{ phase }} ${{ duration }} · Started ${{ started: compactStart }}`}
+      </time>
+    );
+  }
   return (
     <time dateTime={dateTime}>
       {props.kind === "pressure"

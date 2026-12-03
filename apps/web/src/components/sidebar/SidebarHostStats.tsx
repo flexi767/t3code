@@ -55,12 +55,13 @@ function ThreadActivityRow({
   const threadId = thread?.id ?? blocker?.threadId;
   if (threadId === undefined) return null;
   const ref = scopeThreadRef(environmentId, threadId);
-  const phase = thread?.runtime?.status ?? blocker?.status;
+  const status = thread?.runtime?.status ?? blocker?.status;
+  const phase = status && status in phases ? m(phases[status as keyof typeof phases]) : undefined;
   const workflow = thread?.workflowRun;
   const requestedOnly = blocker
     ? blocker.startedAt === null
     : thread?.latestRun?.startedAt == null &&
-      (phase === "queued" || phase === "preparing" || phase === "starting");
+      (status === "queued" || status === "preparing" || status === "starting");
   const timestamp = blocker
     ? (blocker.startedAt ?? blocker.requestedAt)
     : thread &&
@@ -68,15 +69,27 @@ function ThreadActivityRow({
         thread.latestRun?.requestedAt);
   const since = timestamp ? Date.parse(timestamp) : NaN;
   return (
-    <li className="min-w-0">
+    <li className="min-w-0 text-xs [--inline-button-text-align:start] [--inline-button-white-space:normal]">
       <InlineButton
+        className="max-w-full"
         render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
         onClick={onNavigate}
       >
-        {thread?.title ?? blocker?.title ?? gt`Untitled thread`}
+        <span className="min-w-0 wrap-anywhere">
+          {thread?.title ?? blocker?.title ?? gt`Untitled thread`}
+        </span>
       </InlineButton>
       <p className="text-muted-foreground text-2xs">
-        {phase && phase in phases ? m(phases[phase as keyof typeof phases]) : null}
+        {Number.isFinite(since) ? (
+          <HostActivityElapsed
+            environmentId={environmentId}
+            since={since}
+            kind={requestedOnly ? "request" : "agent"}
+            phase={phase}
+          />
+        ) : (
+          phase
+        )}
         {blocker ? (
           <>
             {" · "}
@@ -97,16 +110,6 @@ function ThreadActivityRow({
             >
               {gt`${{ workflow: workflow.workflow }} · ${{ step: workflow.step }}`}
             </InlineButton>
-          </>
-        ) : null}
-        {Number.isFinite(since) ? (
-          <>
-            {" · "}
-            <HostActivityElapsed
-              environmentId={environmentId}
-              since={since}
-              kind={requestedOnly ? "request" : "agent"}
-            />
           </>
         ) : null}
       </p>
@@ -277,7 +280,7 @@ export function SidebarHostStats() {
         <PopoverPopup
           side="top"
           align="start"
-          className="w-[30rem] max-w-[calc(100vw-2rem)]"
+          className="w-[42rem] max-w-[calc(100vw-2rem)]"
           padding="compact"
         >
           <PopoverTitle>
