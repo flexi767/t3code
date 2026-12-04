@@ -21,12 +21,30 @@ import * as HostResources from "./HostResources.ts";
 
 const TIME_ZONE = "Europe/Sofia";
 const REPORT_INTERVAL = "60 seconds";
+// Allow one minute report to reuse the aggregate, within Factory's 150-second usage age limit.
+const USAGE_REUSE_MS = 70_000;
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
 const issueBranch = (branch: string | null): string | null =>
   branch?.startsWith("agent/issue-") ? branch.replace(/-try2$/, "") : null;
 const dayFormat = new Intl.DateTimeFormat("sv-SE", { timeZone: TIME_ZONE });
 const encodeSnapshot = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+export function reusableFactoryUsage(
+  cached: { day: UsageDay; threadIds: ReadonlySet<ThreadId>; readAt: string },
+  day: UsageDay,
+  threadIds: readonly ThreadId[],
+  now: number,
+): boolean {
+  const age = now - Date.parse(cached.readAt);
+  return (
+    age >= 0 &&
+    age <= USAGE_REUSE_MS &&
+    day === cached.day &&
+    threadIds.length === cached.threadIds.size &&
+    threadIds.every((id) => cached.threadIds.has(id))
+  );
+}
 
 interface ReportThread {
   readonly projectId: string;
@@ -144,10 +162,10 @@ export const layer = Layer.effectDiscard(
         })),
       };
     });
-    const readUsage = Effect.fn("HostStatusSnapshot.readUsage")(function* (
+    const collectUsage = Effect.fn("HostStatusSnapshot.collectUsage")(function* (
+      day: UsageDay,
       threadIds: readonly ThreadId[],
     ) {
-      const day = UsageDay.make(dayFormat.format(yield* Clock.currentTimeMillis));
       const summary =
         threadIds.length === 0
           ? null
@@ -178,6 +196,33 @@ export const layer = Layer.effectDiscard(
             })) ?? [],
         },
       };
+    });
+    let cachedUsage:
+      | { threadIds: ReadonlySet<ThreadId>; usage: Effect.Success<ReturnType<typeof collectUsage>> }
+      | undefined;
+    const readUsage = Effect.fn("HostStatusSnapshot.readUsage")(function* (
+      threadIds: readonly ThreadId[],
+    ) {
+      const now = yield* Clock.currentTimeMillis;
+      const day = UsageDay.make(dayFormat.format(now));
+      if (
+        cachedUsage &&
+        reusableFactoryUsage(
+          {
+            day: cachedUsage.usage.day,
+            threadIds: cachedUsage.threadIds,
+            readAt: cachedUsage.usage.summary.readAt,
+          },
+          day,
+          threadIds,
+          now,
+        )
+      ) {
+        return { usage: cachedUsage.usage, cacheHit: true };
+      }
+      const usage = yield* collectUsage(day, threadIds);
+      cachedUsage = { threadIds: new Set(threadIds), usage };
+      return { usage, cacheHit: false };
     });
     const readPressure = Effect.gen(function* () {
       const observation = yield* host.observe;
@@ -243,10 +288,11 @@ export const layer = Layer.effectDiscard(
         ...pressure,
         reportedAt,
         shell,
-        usage: latestUsage,
+        usage: latestUsage?.usage ?? null,
         timings: {
           shellMs: shellReadAt - startedAt,
           usageMs: reportedAt - shellReadAt,
+          usageCacheHit: latestUsage?.cacheHit ?? false,
         },
       });
     });
