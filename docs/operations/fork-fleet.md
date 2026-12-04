@@ -26,7 +26,7 @@ scripts/fork-deploy fleet --version 0.1.14-preview.20261201.2 --upstream-tag v0.
 M5 builds the signed app and both runtimes, then publishes them over SSH through `r.jlzov.com`. R also
 stores the deployment helpers and the version's SSH runner. Artifacts are
 checksummed, published together and retained under `~/.t3/fleet-archive/<version>`
-on R. Use a new version for a different build. R owns staging and activation
+on R (see [Retention](#retention)). Use a new version for a different build. R owns staging and activation
 through its systemd user manager, so a dropped SSH session or a restart on M5
 does not kill the rollout. When M5 returns, log back into its desktop session
 so R can switch and verify the app. Servers switch before the app. A successful
@@ -135,7 +135,7 @@ Install the helper to `~/.local/bin` on R.
 R's installed helper runs one transient `t3-fork-rollout.service`, so two
 rollouts cannot switch the fleet at the same time. To disable submissions,
 remove the installed helper on R after the job finishes. Keep the release
-archive for recovery.
+archive for recovery; rollouts prune it to the newest three versions.
 
 Each Linux target needs `rsync` and `sqlite3`. M5 uses its local macOS helper.
 R verifies all artifacts when it receives them
@@ -153,3 +153,15 @@ Focused helper tests run with `cargo test --locked --manifest-path native/fork-d
 Backups of the database, previous service definitions and M5's app are under
 `~/.t3/backups/fleet/<version>` on each host. Incomplete staging does not switch
 any host. Never use a public `t3 update` to repair a private fork version.
+
+## Retention
+
+After a fully verified rollout, R keeps the newest three versions, ordered by
+version number, of each host's backups, M5's `~/.t3/builds` and
+`~/.t3/fleet-staging`, and R's release archive. The version just rolled out and
+its backup, which a rollback restores, are always kept. A host removes nothing
+unless it reports that version. A failed, partial or cancelled rollout, as well
+as `fleet-stage` and `fleet-verify`, removes nothing. Only version-named
+directories are removed; other files are left, and symlinks are unlinked
+without touching their targets. A removal that fails is printed as a warning in
+the rollout journal and does not fail the rollout.

@@ -1,5 +1,6 @@
 mod distributor;
 mod drain;
+mod retention;
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1534,6 +1535,35 @@ fn main() {
                 None => runtime_ready(get("version")?),
             },
             "host-verify" => verify(get("version")?),
+            "host-prune" => {
+                let ver = get("version")?;
+                let desktop = flags.contains_key("desktop");
+                // Only a host verified on the new version may lose its older releases.
+                if !version_is_live(ver)? || (desktop && !desktop_is_installed(ver)) {
+                    println!("not running {ver}; kept every release");
+                    return Ok(());
+                }
+                let t3 = home()?.join(".t3");
+                let mut roots = vec![t3.join("backups/fleet")];
+                if desktop {
+                    roots.extend([t3.join("builds"), t3.join("fleet-staging")]);
+                }
+                let lines: Vec<_> = roots
+                    .iter()
+                    .flat_map(|root| {
+                        retention::report(&retention::prune(root, retention::KEEP, &[ver]))
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    if lines.is_empty() {
+                        "nothing to remove".to_owned()
+                    } else {
+                        lines.join("\n")
+                    }
+                );
+                Ok(())
+            }
             "hash" => {
                 println!("{}", digest(Path::new(get("archive")?))?);
                 Ok(())

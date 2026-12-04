@@ -1,8 +1,8 @@
 use crate::{
     Activation, DESKTOP_APP, Result, SSH_TRANSPORT, describe_runs, digest,
     drain::{self, DrainHost},
-    home, installed_version, now_ms, output, parse_activation, quote, root, run, s, ssh, ssh_input,
-    valid_version,
+    home, installed_version, now_ms, output, parse_activation, quote, retention, root, run, s, ssh,
+    ssh_input, valid_version,
 };
 use serde_json::{Value, json};
 use std::{
@@ -835,13 +835,43 @@ pub fn coordinate(operation: &str, ver: &str, activation: Activation) -> Result<
         );
         return Ok(());
     }
-    with_factory_pause(
+    let rollout = with_factory_pause(
         &archive_root()?.join(".factory-pause"),
         factory_issue,
         |switching| activate_fleet(&release, &hosts, &runner, ver, activation, switching),
-    )?;
+    );
+    after_success(rollout, || prune_fleet(&hosts, ver))?;
     println!("Fleet complete: {ver}");
     Ok(())
+}
+
+/// A failed or partial rollout may still need every older release for recovery.
+fn after_success(rollout: Result<()>, prune: impl FnOnce()) -> Result<()> {
+    rollout?;
+    prune();
+    Ok(())
+}
+
+/// Removal problems are reported, never returned: the fleet has already switched.
+fn prune_fleet(hosts: &[Host], ver: &str) {
+    for host in hosts {
+        let mut args = vec!["host-prune", "--version", ver];
+        if host.desktop() {
+            args.push("--desktop");
+        }
+        match host.request(ver, &args) {
+            Ok(text) => text
+                .lines()
+                .for_each(|line| println!("{}: {line}", host.name)),
+            Err(error) => eprintln!("{}: warning: retention skipped: {error}", host.name),
+        }
+    }
+    match archive_root() {
+        Ok(root) => retention::report(&retention::prune(&root, retention::KEEP, &[ver]))
+            .iter()
+            .for_each(|line| println!("{COORDINATOR} archive: {line}")),
+        Err(error) => eprintln!("{COORDINATOR} archive: warning: retention skipped: {error}"),
+    }
 }
 
 fn activate_fleet(
@@ -979,6 +1009,25 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     const VERSION: &str = "1.2.3-preview.20261201.1";
+
+    #[test]
+    fn a_failed_or_partial_rollout_removes_nothing() {
+        let dir = crate::tests::temporary("retention-rollout");
+        let releases: Vec<_> = (1..=5)
+            .map(|n| format!("1.2.3-preview.20261201.{n}"))
+            .collect();
+        for name in &releases {
+            fs::create_dir(dir.join(name)).unwrap();
+        }
+        let prune = || {
+            retention::prune(&dir, retention::KEEP, &[]);
+        };
+        assert!(after_success(Err("m3 failed; rolled back".into()), prune).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 5);
+        after_success(Ok(()), prune).unwrap();
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn factory_pause_is_released_only_when_owned_and_safe_to_resume() {
