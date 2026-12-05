@@ -301,7 +301,7 @@ function resolveNativeSampleIntervalMs(
 }
 
 // Desktop power samples also commit control state; avoid a span for each sample.
-export const commitCollectionControlUpdate = Effect.fnUntraced(function* <E, R>(
+const commitCollectionControlUpdate = Effect.fnUntraced(function* <E, R>(
   desiredState: Ref.Ref<CollectionControl>,
   appliedState: Ref.Ref<CollectionControl>,
   update: (current: CollectionControl) => CollectionControl,
@@ -317,7 +317,7 @@ export const commitCollectionControlUpdate = Effect.fnUntraced(function* <E, R>(
   return [previousDesired, next] as const;
 });
 
-export function synchronizeCollectionControlOnStart<E1, R1, E2, R2>(
+function synchronizeCollectionControlOnStart<E1, R1, E2, R2>(
   mutex: Semaphore.Semaphore,
   desiredState: Ref.Ref<CollectionControl>,
   appliedState: Ref.Ref<CollectionControl>,
@@ -382,7 +382,7 @@ function canCommandNativeTelemetrySidecar(
   return hasHandle && (status === "healthy" || status === "degraded");
 }
 
-export function requestProcessTable<A, E>(
+function requestProcessTable<A, E>(
   write: Effect.Effect<void, E>,
   response: Deferred.Deferred<A, E>,
   timeout: Duration.Duration,

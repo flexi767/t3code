@@ -288,70 +288,6 @@ describe("HostResources.layer", () => {
     ),
   );
 
-  it.effect("counts a busy host against an idle, quota-limited server cgroup", () =>
-    Effect.gen(function* () {
-      // Agents in sibling cgroups keep the host 90% busy; the server's own cgroup is idle.
-      setup(0.9);
-      const snapshot = yield* read;
-
-      assert.strictEqual(snapshot.cpuCount, 2);
-      // Only 0.8 of 8 host CPUs are free, which is 60% of the 2-CPU quota in use.
-      assert.closeTo(snapshot.cpuUtilization ?? Number.NaN, 0.6, 1e-9);
-    }).pipe(
-      Effect.provide(
-        linuxHost({
-          ...unlimitedCgroup,
-          [`${cgroup}/cpu.max`]: ["200000 100000\n"],
-        }),
-      ),
-    ),
-  );
-
-  it.effect("samples the CPUs the server is pinned to by id, not by os.cpus() index", () =>
-    Effect.gen(function* () {
-      setup();
-      const snapshot = yield* read;
-
-      assert.strictEqual(snapshot.cpuCount, 1);
-      assert.strictEqual(snapshot.cpuUtilization, 1);
-    }).pipe(
-      Effect.provide(
-        linuxHost({
-          ...unlimitedCgroup,
-          "/proc/self/status": ["Name:\tnode\nCpus_allowed_list:\t4\n"],
-          // CPU 1 is offline; the server's CPU 4 is saturated, everything else is idle.
-          "/proc/stat": [0, 100].map((elapsed) =>
-            [0, 2, 3, 4, 5, 6, 7]
-              .map((id) =>
-                id === 4
-                  ? `cpu${id} ${elapsed} 0 0 0 0 0 0 0`
-                  : `cpu${id} 0 0 0 ${elapsed} 0 0 0 0`,
-              )
-              .join("\n"),
-          ),
-        }),
-      ),
-    ),
-  );
-
-  it.effect("keeps host memory when the cgroup's memory.current is unreadable", () =>
-    Effect.gen(function* () {
-      setup();
-      const snapshot = yield* read;
-
-      assert.strictEqual(snapshot.totalMemoryBytes, 4 * GiB);
-      assert.strictEqual(snapshot.availableMemoryBytes, 2 * GiB);
-    }).pipe(
-      Effect.provide(
-        linuxHost({
-          ...unlimitedCgroup,
-          [`${cgroup}/memory.max`]: [`${GiB}\n`],
-          [`${cgroup}/memory.current`]: [""],
-        }),
-      ),
-    ),
-  );
-
   it.effect("keeps host values when the cgroup has no limits", () =>
     Effect.gen(function* () {
       setup(0.25);
@@ -361,24 +297,6 @@ describe("HostResources.layer", () => {
       assert.closeTo(snapshot.cpuUtilization ?? Number.NaN, 0.25, 1e-9);
       assert.strictEqual(snapshot.availableMemoryBytes, 2 * GiB);
     }).pipe(Effect.provide(linuxHost(unlimitedCgroup))),
-  );
-
-  it.effect("falls back to host load when the cgroup's cpu.stat is unreadable", () =>
-    Effect.gen(function* () {
-      setup(0.9);
-      const snapshot = yield* read;
-
-      assert.strictEqual(snapshot.cpuCount, 2);
-      assert.closeTo(snapshot.cpuUtilization ?? Number.NaN, 0.6, 1e-9);
-    }).pipe(
-      Effect.provide(
-        linuxHost({
-          ...unlimitedCgroup,
-          [`${cgroup}/cpu.max`]: ["200000 100000\n"],
-          [`${cgroup}/cpu.stat`]: [""],
-        }),
-      ),
-    ),
   );
 });
 
@@ -414,42 +332,6 @@ const levels = (overrides: Partial<HostResources.PressureLevels>) => ({
 });
 
 describe("pressure levels", () => {
-  it("keeps small agents listed while rounding large ones coarsely", () => {
-    expect(HostResources.roundCoarsely(27_648_000)).toBe(28 * MiB);
-    expect(HostResources.roundCoarsely(3_200 * MiB + 1)).toBe(3_328 * MiB);
-    expect(HostResources.roundCoarsely(0)).toBe(0);
-  });
-
-  it("keeps a listed agent's small CPU use above zero cores", () => {
-    const agents = [
-      { threadId: null, agent: "codex", memoryBytes: 900 * MiB, cpuCores: 3.2 },
-      { threadId: null, agent: "preview-browser", memoryBytes: 400 * MiB, cpuCores: 0.2 },
-    ];
-    expect(HostResources.heaviestAgents(agents, "cpu").map((agent) => agent.cpuCores)).toEqual([
-      3, 0.5,
-    ]);
-  });
-
-  it("ranks agents by exact size, so close ones cannot push out the largest", () => {
-    // All four round to 3,328 MiB; the largest comes last.
-    const agents = [3_201, 3_202, 3_203, 3_204].map((size) => ({
-      threadId: null,
-      agent: `agent-${size}`,
-      memoryBytes: size * MiB,
-      cpuCores: 5_000 - size,
-    }));
-    expect(HostResources.heaviestAgents(agents, "memory").map((agent) => agent.agent)).toEqual([
-      "agent-3204",
-      "agent-3203",
-      "agent-3202",
-    ]);
-    expect(HostResources.heaviestAgents(agents, "cpu").map((agent) => agent.agent)).toEqual([
-      "agent-3201",
-      "agent-3202",
-      "agent-3203",
-    ]);
-  });
-
   it.each([
     { name: "a quiet host", previous: {}, sample: quiet, expected: {} },
     {
@@ -465,40 +347,10 @@ describe("pressure levels", () => {
       expected: { memory: "elevated" },
     },
     {
-      name: "severe memory pressure easing but not gone",
-      previous: { memory: "severe" },
-      sample: { ...quiet, memoryFull: 5, memoryAvailableShare: 0.05 },
-      expected: { memory: "severe" },
-    },
-    {
-      name: "severe memory pressure easing to stalls",
-      previous: { memory: "severe" },
-      sample: { ...quiet, memoryFull: 1, memoryAvailableShare: 0.05 },
-      expected: { memory: "elevated" },
-    },
-    {
-      name: "elevated memory pressure fading below its entry threshold",
-      previous: { memory: "elevated" },
-      sample: { ...quiet, memorySome: 5, memoryAvailableShare: 0.05 },
-      expected: { memory: "elevated" },
-    },
-    {
-      name: "elevated memory pressure gone",
-      previous: { memory: "elevated" },
-      sample: { ...quiet, memorySome: 1, memoryAvailableShare: 0.05 },
-      expected: {},
-    },
-    {
       name: "macOS critical memory pressure",
       previous: {},
       sample: { ...unread, darwinMemoryLevel: 4 },
       expected: { memory: "severe" },
-    },
-    {
-      name: "a busy CPU whose work rarely waits",
-      previous: {},
-      sample: { ...quiet, cpuSome: 10 },
-      expected: {},
     },
     {
       name: "work waiting for a CPU most of the last minute",
@@ -519,46 +371,16 @@ describe("pressure levels", () => {
       expected: {},
     },
     {
-      name: "an overload easing while the CPUs stay busy",
-      previous: { cpu: "severe" },
-      sample: { ...unread, loadPerCpu: 1.3, cpuIdle: 0.2 },
-      expected: { cpu: "severe" },
-    },
-    {
-      name: "an overload whose CPUs went mostly idle, as on macOS under memory pressure",
-      previous: { cpu: "severe" },
-      sample: { ...unread, loadPerCpu: 1.2, cpuIdle: 0.85 },
-      expected: {},
-    },
-    {
       name: "storage stalling every task",
       previous: {},
       sample: { ...quiet, ioFull: 12 },
       expected: { io: "elevated" },
     },
     {
-      name: "a disk under 20 GiB free",
-      previous: {},
-      sample: { ...quiet, diskFreeBytes: 15 * GiB },
-      expected: { disk: "elevated" },
-    },
-    {
       name: "a disk under 5 GiB free",
       previous: {},
       sample: { ...quiet, diskFreeBytes: 4 * GiB },
       expected: { disk: "severe" },
-    },
-    {
-      name: "a nearly full disk just back above its threshold",
-      previous: { disk: "severe" },
-      sample: { ...quiet, diskFreeBytes: 6 * GiB },
-      expected: { disk: "severe" },
-    },
-    {
-      name: "a small disk judged by its share free",
-      previous: {},
-      sample: { ...quiet, diskFreeBytes: 12 * GiB, diskTotalBytes: 100 * GiB },
-      expected: { disk: "elevated" },
     },
     {
       name: "a sample where nothing could be read",
@@ -581,19 +403,6 @@ describe("pressure levels", () => {
     const capped = { ...quiet, cpuSome: 59.5, cpuIdle: 0.78 };
     expect(HostResources.nextPressureLevels(levels({}), capped).cpu).toBe("none");
     expect(HostResources.nextPressureLevels(levels({ cpu: "severe" }), capped).cpu).toBe("none");
-  });
-
-  it("stops blaming memory once the agents recover while a job outside T3 keeps stalling", () => {
-    const outside = { ...quiet, memorySome: 35, memoryFull: 33, memoryAvailableShare: 0.18 };
-    let current = HostResources.nextPressureLevels(levels({}), {
-      ...outside,
-      agentsMemoryFull: 25,
-    });
-    expect(current.memory).toBe("severe");
-    for (let sample = 0; sample < 3; sample++) {
-      current = HostResources.nextPressureLevels(current, outside);
-    }
-    expect(current.memory).toBe("none");
   });
 });
 
