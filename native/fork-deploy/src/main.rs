@@ -9,9 +9,9 @@ use std::{
     env,
     error::Error,
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Component, Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -532,10 +532,55 @@ fn installed_version(app: &Path) -> Option<String> {
     )
     .ok()
 }
-fn restore_database(db: &Path, backup: &Path) -> Result<()> {
+struct DatabaseOwnership(Child);
+
+impl DatabaseOwnership {
+    fn acquire(db: &Path) -> Result<Self> {
+        let lock_path = db.with_file_name("server-owner.sqlite");
+        let mut ownership = Self(
+            Command::new("sqlite3")
+                .args(["-batch", "-bail", "-init", "/dev/null", s(&lock_path)])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?,
+        );
+        // Use the server's SQLite lock so SSH clients wait rather than start another server.
+        writeln!(
+            ownership.0.stdin.as_mut().ok_or("Missing sqlite3 input")?,
+            ".timeout 250\nBEGIN EXCLUSIVE;\n.print ready"
+        )?;
+        let stdout = ownership.0.stdout.take().ok_or("Missing sqlite3 output")?;
+        let mut ready = String::new();
+        BufReader::new(stdout).read_line(&mut ready)?;
+        if ready.trim_end() != "ready" {
+            return Err(format!(
+                "Could not acquire T3 database ownership at {}",
+                lock_path.display()
+            )
+            .into());
+        }
+        Ok(ownership)
+    }
+}
+
+impl Drop for DatabaseOwnership {
+    fn drop(&mut self) {
+        // EOF closes the transaction and releases the lock, including on an error path.
+        let _ = self.0.wait();
+    }
+}
+
+fn backup_owned_database(db: &Path, backup: &Path) -> Result<DatabaseOwnership> {
+    let ownership = DatabaseOwnership::acquire(db)?;
+    backup_at(db, backup)?;
+    Ok(ownership)
+}
+
+fn restore_database(db: &Path, backup: &Path) -> Result<DatabaseOwnership> {
+    let ownership = DatabaseOwnership::acquire(db)?;
     let saved = backup.join("statev2.sqlite");
     if !saved.exists() {
-        return Ok(());
+        return Ok(ownership);
     }
     // A leftover WAL from the failed version would replay onto the restored main file.
     for suffix in ["-wal", "-shm"] {
@@ -546,7 +591,7 @@ fn restore_database(db: &Path, backup: &Path) -> Result<()> {
     }
     // Moved, not copied: the old version keeps writing, so a later retry needs a fresh snapshot.
     fs::rename(saved, db)?;
-    Ok(())
+    Ok(ownership)
 }
 fn backup_dir(ver: &str) -> Result<PathBuf> {
     Ok(home()?.join(".t3/backups/fleet").join(ver))
@@ -760,15 +805,20 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
         return control.verify(ver);
     }
     control.stop()?;
-    if let Err(backup) = backup_at(&paths.db, &paths.backup) {
-        control
-            .start()
-            .and_then(|()| control.verify(&previous))
-            .map_err(|restart| {
-                format!("Backup failed ({backup}); previous service failed to restart: {restart}")
-            })?;
-        return Err(backup);
-    }
+    let ownership = match backup_owned_database(&paths.db, &paths.backup) {
+        Ok(ownership) => ownership,
+        Err(backup) => {
+            control
+                .start()
+                .and_then(|()| control.verify(&previous))
+                .map_err(|restart| {
+                    format!(
+                        "Backup failed ({backup}); previous service failed to restart: {restart}"
+                    )
+                })?;
+            return Err(backup);
+        }
+    };
     fs::copy(
         &paths.service,
         paths
@@ -780,6 +830,7 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
         fs::write(&paths.state, state)?;
     }
     link_at(&paths.launcher, &paths.runtime.join("t3"))?;
+    drop(ownership);
     let failure = match control.start().and_then(|()| control.verify(ver)) {
         Ok(()) => return Ok(()),
         Err(error) => error,
@@ -788,7 +839,9 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
     control.stop().map_err(|stop| {
         format!("{ver} failed ({failure}); rollback stopped before restoring: {stop}")
     })?;
-    restore_database(&paths.db, &paths.backup)?;
+    let ownership = restore_database(&paths.db, &paths.backup).map_err(|restore| {
+        format!("{ver} failed ({failure}); rollback could not restore the database: {restore}")
+    })?;
     fs::write(&paths.service, original)?;
     if let Some(state) = original_state {
         fs::write(&paths.state, state)?;
@@ -796,6 +849,7 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
     if let Some(link) = previous_link {
         link_at(&paths.launcher, &link)?;
     }
+    drop(ownership);
     control.start()?;
     control.verify(&previous)?;
     Err(format!("{ver} failed ({failure}); rolled back to {previous}").into())
@@ -1010,12 +1064,15 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
     let runtime_record = db.with_file_name("server-runtime.json");
     quit_desktop()?;
     stop_stray_owner(&runtime_record)?;
-    if let Err(backup) = backup_at(&db, &saved) {
-        run("open", &[s(&installed)]).map_err(|restart| {
-            format!("Backup failed ({backup}); previous app failed to reopen: {restart}")
-        })?;
-        return Err(backup);
-    }
+    let ownership = match backup_owned_database(&db, &saved) {
+        Ok(ownership) => ownership,
+        Err(backup) => {
+            run("open", &[s(&installed)]).map_err(|restart| {
+                format!("Backup failed ({backup}); previous app failed to reopen: {restart}")
+            })?;
+            return Err(backup);
+        }
+    };
     // If the old app was reopened during the database backup, quit it again before swapping
     // bundles so `open` cannot focus a lingering old-version instance.
     if desktop_running()? {
@@ -1029,18 +1086,22 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
         quit_desktop()?;
         stop_stray_owner(&runtime_record)?;
     }
+    drop(ownership);
     run("open", &[s(&installed)])?;
     let Err(failure) = verify(ver) else {
         return Ok(());
     };
     quit_desktop()?;
     stop_stray_owner(&runtime_record)?;
+    let ownership = restore_database(&db, &saved).map_err(|restore| {
+        format!("M5 failed ({failure}); rollback could not restore the database: {restore}")
+    })?;
     fs::remove_dir_all(&installed)?;
     fs::rename(&aside, &installed)?;
-    restore_database(&db, &saved)?;
     if let Some(link) = previous_link {
         link_at(&launcher, &link)?;
     }
+    drop(ownership);
     run("open", &[s(&installed)])?;
     Err(format!("M5 failed ({failure}); restored the previous app and database").into())
 }
@@ -2116,6 +2177,23 @@ mod tests {
             *control.log.borrow(),
             ["stop", "start", &format!("verify {bad}"), "stop"]
         );
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn rollback_keeps_the_database_files_while_another_server_owns_the_home() {
+        let dir = temporary("owned-rollback");
+        let db = run_database(&dir);
+        let backup = dir.join("backup");
+        backup_at(&db, &backup).unwrap();
+        let wal = dir.join("statev2.sqlite-wal");
+        fs::write(&wal, "server owns this file").unwrap();
+        let server = DatabaseOwnership::acquire(&db).unwrap();
+        assert!(restore_database(&db, &backup).is_err());
+        assert!(backup.join("statev2.sqlite").exists());
+        assert_eq!(fs::read_to_string(&wal).unwrap(), "server owns this file");
+        drop(server);
+        restore_database(&db, &backup).unwrap();
+        assert!(!wal.exists());
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
