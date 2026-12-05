@@ -23,6 +23,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import type {
+  EnvironmentId,
   ServerProcessDiagnosticsEntry,
   ServerProcessResourceHistorySummary,
   ServerProcessSignal,
@@ -35,6 +36,8 @@ import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { useOpenInPreferredEditor } from "../../editorPreferences";
 import { useRelativeTimeState } from "../../hooks/useRelativeTimeState";
+import { useClientSettings } from "../../hooks/useSettings";
+import { formatDateTimeTimestamp } from "../../timestampFormat";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
@@ -740,6 +743,89 @@ export function DiagnosticsSettingsPanel() {
   return <DiagnosticsSettingsBody key={environment?.environmentId ?? ""} />;
 }
 
+function DiskDiagnostics({ environmentId }: { environmentId: EnvironmentId | null }) {
+  const gt = useGT();
+  const m = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const { data, error, isPending, refresh } = useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : serverEnvironment.hostDiskDiagnostics({ environmentId, input: {} }),
+    m,
+  );
+  const formatTime = (time: number) =>
+    formatDateTimeTimestamp(new Date(time).toISOString(), timestampFormat);
+  return (
+    <SettingsSection
+      title={gt`Disk Space`}
+      headerAction={
+        <DiagnosticsRefreshButton
+          isPending={isPending}
+          label={gt`Refresh disk diagnostics`}
+          onClick={refresh}
+        />
+      }
+    >
+      {error ? <EmptyRows label={error} /> : null}
+      {data && data.length > 0 ? (
+        <DiagnosticsTable
+          headers={[gt`Path`, gt`Free Space`, gt`Free Inodes`, gt`Status`, gt`Last Read`]}
+        >
+          {data.map(({ path, reading, level, sampledAt, lastReadAt }) => {
+            const status =
+              reading.status === "ok"
+                ? level === "severe"
+                  ? gt`Critical`
+                  : level === "elevated"
+                    ? gt`Low disk space`
+                    : gt`Available`
+                : {
+                    "timed-out": gt`Timed out`,
+                    busy: gt`Previous probe still running`,
+                    unavailable: gt`Unavailable`,
+                  }[reading.status];
+            return (
+              <tr key={path} className="border-b border-border/60 last:border-b-0">
+                <th
+                  scope="row"
+                  className="px-4 py-2 text-left font-normal [overflow-wrap:anywhere]"
+                >
+                  {path}
+                </th>
+                <td className="whitespace-nowrap px-4 py-2 tabular-nums">
+                  {reading.status === "ok"
+                    ? gt`${{ free: formatBytes(reading.free) }} of ${{ total: formatBytes(reading.total) }}`
+                    : gt`Unknown`}
+                </td>
+                <td className="px-4 py-2 tabular-nums">
+                  {reading.status === "ok" && reading.inodesFree !== null
+                    ? formatCount(reading.inodesFree)
+                    : gt`Unknown`}
+                </td>
+                <td className="px-4 py-2">
+                  {status}
+                  {reading.status !== "ok" ? (
+                    <div className="whitespace-nowrap text-muted-foreground">
+                      {gt`Checked ${{ time: formatTime(sampledAt) }}`}
+                    </div>
+                  ) : null}
+                </td>
+                <td className="whitespace-nowrap px-4 py-2">
+                  {lastReadAt === null ? gt`Never` : formatTime(lastReadAt)}
+                </td>
+              </tr>
+            );
+          })}
+        </DiagnosticsTable>
+      ) : !error ? (
+        <EmptyRows
+          label={isPending ? gt`Loading disk diagnostics…` : gt`No disk readings available.`}
+        />
+      ) : null}
+    </SettingsSection>
+  );
+}
+
 function DiagnosticsSettingsBody() {
   const gt = useGT();
   const m = useMessages();
@@ -963,6 +1049,7 @@ function DiagnosticsSettingsBody() {
   return (
     <SettingsPageContainer width="expanded" className="gap-10">
       <ResourceTelemetryDiagnostics environmentId={environmentId} />
+      <DiskDiagnostics environmentId={environmentId} />
 
       <SettingsSection
         title={gt`Live Processes`}

@@ -93,7 +93,7 @@ const unlimitedCgroup = {
 const linuxHost = (
   files: Record<string, ReadonlyArray<string>>,
   reads = new Map<string, number>(),
-  readHostResources?: NativeTelemetryClient.NativeTelemetryClient["Service"]["readHostResources"],
+  native?: Partial<NativeTelemetryClient.NativeTelemetryClient["Service"]>,
 ) => {
   return HostResources.layer.pipe(
     Layer.provide(
@@ -117,7 +117,7 @@ const linuxHost = (
           },
         }),
         Layer.succeed(HostProcess.Platform, "linux"),
-        NativeTelemetryClient.layerTest(readHostResources ? { readHostResources } : {}),
+        NativeTelemetryClient.layerTest(native),
         layerConfig,
         Layer.succeed(
           ChildProcessSpawner.ChildProcessSpawner,
@@ -223,26 +223,27 @@ describe("HostResources.layer", () => {
       }
     }).pipe(
       Effect.provide(
-        linuxHost(unlimitedCgroup, reads, (request) =>
-          Effect.gen(function* () {
-            if (!request?.sampleCpu) return nativeReading;
-            const at = yield* Clock.currentTimeMillis;
-            return {
-              version: RESOURCE_MONITOR_PROTOCOL_VERSION,
-              type: "memoryPressure" as const,
-              requestId: "test",
-              level: null,
-              linuxCpu: {
-                count: 4,
-                quota: 2,
-                usage: 1000 * at,
-                idle: 100 + at,
-                total: 200 + 2 * at,
-                ancestors: {},
-              },
-            };
-          }),
-        ),
+        linuxHost(unlimitedCgroup, reads, {
+          readHostResources: (request) =>
+            Effect.gen(function* () {
+              if (!request?.sampleCpu) return nativeReading;
+              const at = yield* Clock.currentTimeMillis;
+              return {
+                version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+                type: "memoryPressure" as const,
+                requestId: "test",
+                level: null,
+                linuxCpu: {
+                  count: 4,
+                  quota: 2,
+                  usage: 1000 * at,
+                  idle: 100 + at,
+                  total: 200 + 2 * at,
+                  ancestors: {},
+                },
+              };
+            }),
+        }),
       ),
     );
   });
@@ -767,12 +768,70 @@ describe("HostResources pressure on Linux", () => {
         yield* TestClock.adjust("1 second");
         yield* Fiber.join(fiber);
       }
-      // The data and worktree directories, once each.
-      expect(host.statfsCalls).toBe(2);
+      yield* TestClock.adjust("30 seconds");
+      const volumes = yield* hostResources.readDiskVolumes.pipe(Effect.forkChild);
+      yield* TestClock.adjust("1 second");
+      expect((yield* Fiber.join(volumes)).map(({ reading }) => reading.status)).toEqual([
+        "busy",
+        "busy",
+        "timed-out",
+      ]);
+      // Including root now starts one extra probe, while the original probes remain in flight.
+      expect(host.statfsCalls).toBe(3);
     }).pipe(
       Effect.provide(
         pressured({
           "/proc/pressure/cpu": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
+        }),
+      ),
+    ),
+  );
+
+  it.effect("shares disk probes between Linux pressure and the Factory host observation", () =>
+    Effect.gen(function* () {
+      setup();
+      const resources = yield* HostResources.HostResources;
+      yield* resources.readPressure;
+      expect(host.statfsCalls).toBe(2);
+      const observation = yield* resources.observe.pipe(Effect.forkChild);
+      yield* TestClock.adjust("200 millis");
+      expect((yield* Fiber.join(observation)).resources.diskFreeBytes).toBe(256 * GiB);
+      const volumes = yield* resources.readDiskVolumes;
+      expect(volumes).toHaveLength(3);
+      expect(volumes.every(({ sampledAt, lastReadAt }) => sampledAt === lastReadAt)).toBe(true);
+      expect(host.statfsCalls).toBe(3);
+    }).pipe(Effect.provide(linuxHost(unlimitedCgroup))),
+  );
+
+  it.effect("uses a readable native volume when another native volume is unknown", () =>
+    Effect.gen(function* () {
+      setup();
+      const observation = yield* (yield* HostResources.HostResources).observe.pipe(
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("200 millis");
+      const snapshot = yield* Fiber.join(observation);
+      expect(snapshot.resources).toMatchObject({
+        diskFreeBytes: 3 * GiB,
+        diskTotalBytes: 100 * GiB,
+      });
+      expect(snapshot.linux).toMatchObject({ rootInodesFree: 42 });
+      const volumes = yield* (yield* HostResources.HostResources).readDiskVolumes;
+      expect(volumes).toMatchObject([
+        { reading: { status: "ok", inodesFree: 42 } },
+        { reading: { status: "timed-out" }, lastReadAt: null, level: null },
+        { path: "/", reading: { status: "ok", inodesFree: 42 }, level: null },
+      ]);
+      expect(host.statfsCalls).toBe(0);
+    }).pipe(
+      Effect.provide(
+        linuxHost(unlimitedCgroup, undefined, {
+          readDiskSpace: (directory: string) =>
+            Effect.succeed(
+              directory.endsWith("/worktrees")
+                ? { status: "timed-out" }
+                : { status: "ok", free: 3 * GiB, total: 100 * GiB, inodesFree: 42 },
+            ),
         }),
       ),
     ),

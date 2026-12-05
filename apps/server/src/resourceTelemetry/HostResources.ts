@@ -2,6 +2,8 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import type {
+  HostDiskSpaceReading,
+  HostDiskVolume,
   HostPressure,
   HostPressureAgent,
   HostPressureLevel,
@@ -48,6 +50,7 @@ export class HostResources extends Context.Service<
   {
     readonly read: Effect.Effect<HostResourcesSnapshot>;
     readonly observe: Effect.Effect<HostObservation>;
+    readonly readDiskVolumes: Effect.Effect<ReadonlyArray<HostDiskVolume>>;
     /** Changes only; samples while someone listens. */
     readonly pressure: Stream.Stream<HostPressure>;
     /** The latest pressure, sampling once when nobody listens. */
@@ -469,50 +472,85 @@ const make = Effect.fn("makeHostResources")(function* () {
     } satisfies CpuReading;
   });
 
-  // libuv cannot cancel a started `statfs`, so a hung mount gets at most one in flight.
+  // libuv cannot cancel a started statfs, so a hung mount gets at most one in flight.
   const pendingStatfs = new Set<string>();
-  const readDiskSpace = (directory: string) =>
-    Effect.promise(() => {
-      if (pendingStatfs.has(directory)) return Promise.resolve(null);
+  const readNodeDiskSpace = Effect.fn("HostResources.readNodeDiskSpace")(function* (
+    directory: string,
+  ): Effect.fn.Return<HostDiskSpaceReading> {
+    const result = yield* Effect.promise(async (): Promise<HostDiskSpaceReading> => {
+      if (pendingStatfs.has(directory)) return { status: "busy" };
       pendingStatfs.add(directory);
-      // An unreadable volume is reported as unknown, not as an error.
-      return NodeFSP.statfs(directory)
-        .catch(() => null)
-        .finally(() => pendingStatfs.delete(directory));
-    }).pipe(
-      // A hung network mount must not hold the sample.
-      Effect.timeoutOption("1 second"),
-      Effect.map((stats) =>
-        stats._tag === "Some" && stats.value !== null
-          ? {
-              free: stats.value.bavail * stats.value.bsize,
-              total: stats.value.blocks * stats.value.bsize,
-              inodesFree: stats.value.ffree,
-            }
-          : null,
-      ),
-    );
+      try {
+        const stats = await NodeFSP.statfs(directory);
+        return {
+          status: "ok",
+          free: stats.bavail * stats.bsize,
+          total: stats.blocks * stats.bsize,
+          inodesFree: platform === "win32" ? null : stats.ffree,
+        };
+      } catch {
+        return { status: "unavailable" };
+      } finally {
+        pendingStatfs.delete(directory);
+      }
+    }).pipe(Effect.timeoutOption("1 second"));
+    return result._tag === "Some" ? result.value : { status: "timed-out" };
+  });
 
-  // The volume under the most pressure decides, so a severe small volume is not hidden by a larger one.
-  const diskSpace = Effect.gen(function* () {
-    const previous = (yield* Ref.get(levels)).disk;
+  const dataDirectories = new Set([config.baseDir, config.worktreesDir]);
+  const allDiskPaths = new Set(dataDirectories);
+  if (platform === "linux") allDiskPaths.add("/");
+  const lastDiskRead = new Map<string, number>();
+  const sampleDisk = Effect.fn("HostResources.sampleDisk")(function* (directory: string) {
+    const native = yield* nativeTelemetry.readDiskSpace(directory);
+    const reading = native === undefined ? yield* readNodeDiskSpace(directory) : native;
+    const sampledAt = yield* Clock.currentTimeMillis;
+    if (reading.status === "ok") lastDiskRead.set(directory, sampledAt);
+    return { path: directory, reading, sampledAt, lastReadAt: lastDiskRead.get(directory) ?? null };
+  });
+  const diskCache = yield* Cache.make({
+    capacity: allDiskPaths.size,
+    lookup: sampleDisk,
+    timeToLive: HOST_SAMPLE_INTERVAL,
+  });
+
+  const readDiskVolumes = Effect.fn("HostResources.readDiskVolumes")(function* (
+    includeRoot: boolean,
+  ) {
     const volumes = yield* Effect.forEach(
-      [...new Set([config.baseDir, config.worktreesDir])],
-      readDiskSpace,
+      includeRoot ? allDiskPaths : dataDirectories,
+      (path) => Cache.get(diskCache, path),
       { concurrency: "unbounded" },
     );
-    const rank = (volume: { free: number; total: number }) =>
-      RANK[diskLevel(previous, volume.free, volume.total)];
-    return volumes.reduce<{ free: number; total: number } | null>(
-      (chosen, volume) =>
-        volume !== null &&
-        (chosen === null ||
-          rank(volume) > rank(chosen) ||
-          (rank(volume) === rank(chosen) && volume.free < chosen.free))
-          ? volume
-          : chosen,
-      null,
-    );
+    const previous = (yield* Ref.get(levels)).disk;
+    return volumes.map((volume): HostDiskVolume => ({
+      ...volume,
+      level:
+        volume.reading.status === "ok" && dataDirectories.has(volume.path)
+          ? diskLevel(previous, volume.reading.free, volume.reading.total)
+          : null,
+    }));
+  });
+
+  // Select the most pressured volume, breaking ties by the least free space.
+  const diskSpace = Effect.fn("HostResources.diskSpace")(function* (includeRoot: boolean) {
+    const volumes = yield* readDiskVolumes(includeRoot);
+    type Available = Extract<HostDiskSpaceReading, { readonly status: "ok" }>;
+    let disk: Available | null = null;
+    let root: Available | null = null;
+    let rank = -1;
+    for (const { path, reading, level } of volumes) {
+      if (reading.status !== "ok") continue;
+      if (includeRoot && path === "/") root = reading;
+      if (
+        level !== null &&
+        (disk === null || RANK[level] > rank || (RANK[level] === rank && reading.free < disk.free))
+      ) {
+        disk = reading;
+        rank = RANK[level];
+      }
+    }
+    return { disk, root };
   });
 
   const lastResourceCpu = yield* Ref.make<CpuReading | null>(null);
@@ -549,7 +587,6 @@ const make = Effect.fn("makeHostResources")(function* () {
     let darwinAvailableMemoryBytes: number | null = null;
     // The running sidecar can still report pressure when a new process would stall.
     const kernel = platform === "linux" ? yield* readLinuxKernel : null;
-    const root = kernel === null ? null : yield* readDiskSpace("/");
     const darwin =
       platform === "darwin"
         ? yield* nativeTelemetry.readHostResources().pipe(Effect.orElseSucceed(() => null))
@@ -592,7 +629,7 @@ const make = Effect.fn("makeHostResources")(function* () {
         );
       }
     }
-    const disk = yield* diskSpace;
+    const { disk, root } = yield* diskSpace(kernel !== null);
     return {
       resources: {
         sampledAt: yield* Clock.currentTimeMillis,
@@ -692,7 +729,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     yield* Ref.set(lastHostCpu, hostCpu);
     const disk =
       observation === null
-        ? yield* diskSpace
+        ? (yield* diskSpace(false)).disk
         : observation.resources.diskFreeBytes !== null &&
             observation.resources.diskTotalBytes !== null
           ? {
@@ -854,6 +891,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   return HostResources.of({
     read: Effect.map(observe, (sample) => sample.resources),
     observe,
+    readDiskVolumes: readDiskVolumes(platform === "linux"),
     pressure,
     readPressure,
   });

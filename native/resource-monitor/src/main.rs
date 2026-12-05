@@ -1,3 +1,4 @@
+mod disk_space;
 mod host_resources;
 #[cfg(target_os = "linux")]
 mod linux_cpu;
@@ -5,7 +6,7 @@ mod linux_cpu;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, BufWriter, Write};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{
@@ -102,6 +103,11 @@ enum Command {
         #[serde(default)]
         agent_slice: Option<String>,
     },
+    DiskSpace {
+        version: u32,
+        request_id: String,
+        directory: String,
+    },
     Shutdown {
         version: u32,
     },
@@ -118,6 +124,7 @@ impl Command {
             | Self::ProcessTable { version, .. }
             | Self::ReadHistory { version, .. }
             | Self::MemoryPressure { version, .. }
+            | Self::DiskSpace { version, .. }
             | Self::Shutdown { version } => *version,
         }
     }
@@ -125,7 +132,13 @@ impl Command {
 
 enum Input {
     Command(Command),
+    DiskSpace {
+        directory: String,
+        request_id: String,
+        space: Option<disk_space::DiskSpace>,
+    },
     Invalid(String),
+    Closed,
 }
 
 #[derive(Debug, Serialize)]
@@ -139,6 +152,7 @@ struct Capabilities {
     process_start_time: bool,
     process_tree: bool,
     process_identities: bool,
+    disk_space: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -159,6 +173,17 @@ struct MemoryPressureEvent<'a> {
     #[cfg(target_os = "macos")]
     #[serde(skip_serializing_if = "Option::is_none")]
     available_memory_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DiskSpaceEvent {
+    version: u32,
+    #[serde(rename = "type")]
+    event_type: &'static str,
+    request_id: String,
+    space: Option<disk_space::DiskSpace>,
+    busy: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -1024,8 +1049,7 @@ fn clamp_sample_interval(sample_interval_ms: u64) -> Option<Duration> {
     })
 }
 
-fn spawn_input_reader() -> Receiver<Input> {
-    let (sender, receiver) = mpsc::sync_channel(INPUT_QUEUE_CAPACITY);
+fn spawn_input_reader(sender: SyncSender<Input>) {
     thread::spawn(move || {
         let stdin = io::stdin();
         for line in stdin.lock().lines() {
@@ -1035,7 +1059,7 @@ fn spawn_input_reader() -> Receiver<Input> {
                     let _ = sender.send(Input::Invalid(format!(
                         "failed reading command stream: {error}"
                     )));
-                    return;
+                    break;
                 }
             };
             if line.trim().is_empty() {
@@ -1057,8 +1081,8 @@ fn spawn_input_reader() -> Receiver<Input> {
                 }
             }
         }
+        let _ = sender.send(Input::Closed);
     });
-    receiver
 }
 
 fn sample_now_deadline(
@@ -1180,11 +1204,14 @@ fn main() -> io::Result<()> {
                 process_start_time: true,
                 process_tree: true,
                 process_identities: cfg!(target_os = "macos"),
+                disk_space: disk_space::SUPPORTED,
             },
         },
     )?;
 
-    let receiver = spawn_input_reader();
+    let (sender, receiver) = mpsc::sync_channel(INPUT_QUEUE_CAPACITY);
+    spawn_input_reader(sender.clone());
+    let mut disk_probes = disk_space::DiskProbes::default();
     let mut collector = Collector::new();
     let mut history = HistoryRecorder::default();
     let mut config: Option<CollectorConfig> = None;
@@ -1215,6 +1242,24 @@ fn main() -> io::Result<()> {
             .unwrap_or(Duration::from_secs(60));
 
         match receiver.recv_timeout(timeout) {
+            Ok(Input::Closed) => return Ok(()),
+            Ok(Input::DiskSpace {
+                directory,
+                request_id,
+                space,
+            }) => {
+                disk_probes.finish(&directory);
+                write_event(
+                    &mut writer,
+                    &DiskSpaceEvent {
+                        version: PROTOCOL_VERSION,
+                        event_type: "diskSpace",
+                        request_id,
+                        space,
+                        busy: false,
+                    },
+                )?;
+            }
             Ok(Input::Invalid(message)) => {
                 write_error(&mut writer, "invalid-command", message, true)?;
             }
@@ -1394,6 +1439,35 @@ fn main() -> io::Result<()> {
                                 },
                             },
                         )?;
+                    }
+                    Command::DiskSpace {
+                        request_id,
+                        directory,
+                        ..
+                    } => {
+                        let reply_id = request_id.clone();
+                        let sender = sender.clone();
+                        if !disk_space::SUPPORTED
+                            || !disk_probes.start(&directory, move |directory| {
+                                let space = disk_space::read(&directory);
+                                let _ = sender.send(Input::DiskSpace {
+                                    directory,
+                                    request_id: reply_id,
+                                    space,
+                                });
+                            })
+                        {
+                            write_event(
+                                &mut writer,
+                                &DiskSpaceEvent {
+                                    version: PROTOCOL_VERSION,
+                                    event_type: "diskSpace",
+                                    request_id,
+                                    space: None,
+                                    busy: disk_space::SUPPORTED,
+                                },
+                            )?;
+                        }
                     }
                     Command::Shutdown { .. } => return Ok(()),
                 }

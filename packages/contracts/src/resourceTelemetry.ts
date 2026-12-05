@@ -119,6 +119,26 @@ export const HostResourcesSnapshot = Schema.Struct({
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 
+export const HostDiskSpaceReading = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("ok"),
+    free: NonNegativeInt,
+    total: NonNegativeInt,
+    inodesFree: Schema.NullOr(NonNegativeInt),
+  }),
+  Schema.Struct({ status: Schema.Literals(["timed-out", "busy", "unavailable"]) }),
+]);
+export type HostDiskSpaceReading = typeof HostDiskSpaceReading.Type;
+
+export const HostDiskVolume = Schema.Struct({
+  path: Schema.String,
+  sampledAt: NonNegativeInt,
+  lastReadAt: Schema.NullOr(NonNegativeInt),
+  reading: HostDiskSpaceReading,
+  level: Schema.NullOr(HostPressureLevel),
+});
+export type HostDiskVolume = typeof HostDiskVolume.Type;
+
 export const ResourceTelemetryIoSemantics = Schema.Literals([
   "storage",
   "logical",
@@ -171,6 +191,7 @@ export const ResourceMonitorCapabilities = Schema.Struct({
   processStartTime: Schema.Boolean,
   processTree: Schema.Boolean,
   processIdentities: Schema.optionalKey(Schema.Boolean),
+  diskSpace: Schema.optionalKey(Schema.Boolean),
 });
 export type ResourceMonitorCapabilities = typeof ResourceMonitorCapabilities.Type;
 
@@ -258,6 +279,13 @@ export const ResourceMonitorMemoryPressureCommand = Schema.Struct({
 });
 export type ResourceMonitorMemoryPressureCommand = typeof ResourceMonitorMemoryPressureCommand.Type;
 
+const ResourceMonitorDiskSpaceCommand = Schema.Struct({
+  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  type: Schema.Literal("diskSpace"),
+  requestId: TrimmedNonEmptyString,
+  directory: Schema.String,
+});
+
 export const ResourceMonitorShutdownCommand = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("shutdown"),
@@ -273,6 +301,7 @@ export const ResourceMonitorCommand = Schema.Union([
   ResourceMonitorProcessTableCommand,
   ResourceMonitorReadHistoryCommand,
   ResourceMonitorMemoryPressureCommand,
+  ResourceMonitorDiskSpaceCommand,
   ResourceMonitorShutdownCommand,
 ]);
 export type ResourceMonitorCommand = typeof ResourceMonitorCommand.Type;
@@ -369,6 +398,17 @@ export const ResourceMonitorMemoryPressureEvent = Schema.Struct({
 });
 export type ResourceMonitorMemoryPressureEvent = typeof ResourceMonitorMemoryPressureEvent.Type;
 
+const ResourceMonitorDiskSpaceEvent = Schema.Struct({
+  version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
+  type: Schema.Literal("diskSpace"),
+  requestId: TrimmedNonEmptyString,
+  space: Schema.NullOr(
+    Schema.Struct({ free: NonNegativeInt, total: NonNegativeInt, inodesFree: NonNegativeInt }),
+  ),
+  busy: Schema.optionalKey(Schema.Boolean),
+});
+export type ResourceMonitorDiskSpaceEvent = typeof ResourceMonitorDiskSpaceEvent.Type;
+
 export const ResourceMonitorErrorEvent = Schema.Struct({
   version: Schema.Literal(RESOURCE_MONITOR_PROTOCOL_VERSION),
   type: Schema.Literal("error"),
@@ -384,6 +424,7 @@ export const ResourceMonitorEvent = Schema.Union([
   ResourceMonitorProcessTableEvent,
   ResourceMonitorHistoryChunkEvent,
   ResourceMonitorMemoryPressureEvent,
+  ResourceMonitorDiskSpaceEvent,
   ResourceMonitorErrorEvent,
 ]);
 export type ResourceMonitorEvent = typeof ResourceMonitorEvent.Type;

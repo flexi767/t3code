@@ -416,6 +416,7 @@ import {
   ServerUpsertKeybindingResult,
 } from "./server.ts";
 import {
+  HostDiskVolume,
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
   ResourceTelemetryHistoryInput,
@@ -653,6 +654,7 @@ export const WS_METHODS = {
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetFleetRolloutBlockers: "server.getFleetRolloutBlockers",
   serverGetHostResources: "server.getHostResources",
+  serverGetHostDiskDiagnostics: "server.getHostDiskDiagnostics",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
   serverGetResourceTelemetryHistory: "server.getResourceTelemetryHistory",
   serverRetryResourceTelemetry: "server.retryResourceTelemetry",
@@ -1250,6 +1252,12 @@ const WsServerGetFleetRolloutBlockersRpc = Rpc.make(WS_METHODS.serverGetFleetRol
 const WsServerGetHostResourcesRpc = Rpc.make(WS_METHODS.serverGetHostResources, {
   payload: Schema.Struct({}),
   success: HostResourcesSnapshot,
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetHostDiskDiagnosticsRpc = Rpc.make(WS_METHODS.serverGetHostDiskDiagnostics, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(HostDiskVolume),
   error: EnvironmentAuthorizationError,
 });
 
@@ -2704,6 +2712,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetFleetRolloutBlockersRpc,
   WsServerGetHostResourcesRpc,
+  WsServerGetHostDiskDiagnosticsRpc,
   WsServerGetProcessResourceHistoryRpc,
   WsServerGetResourceTelemetryHistoryRpc,
   WsServerRetryResourceTelemetryRpc,

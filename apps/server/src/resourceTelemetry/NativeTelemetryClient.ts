@@ -1,7 +1,9 @@
 import type {
+  HostDiskSpaceReading,
   HostPowerSnapshot,
   ResourceMonitorCapabilities,
   ResourceMonitorCommand,
+  ResourceMonitorDiskSpaceEvent,
   ResourceMonitorEvent,
   ResourceMonitorExternalProcess,
   ResourceMonitorHelloEvent,
@@ -49,6 +51,7 @@ const HANDSHAKE_TIMEOUT = Duration.seconds(5);
 const SAMPLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const PROCESS_TABLE_REQUEST_TIMEOUT = Duration.seconds(5);
 const MEMORY_PRESSURE_REQUEST_TIMEOUT = Duration.seconds(1);
+const DISK_SPACE_REQUEST_TIMEOUT = Duration.seconds(1);
 const HISTORY_REQUEST_TIMEOUT = Duration.seconds(15);
 const INITIAL_RESTART_DELAY = Duration.millis(500);
 const MAX_RESTART_DELAY = Duration.seconds(10);
@@ -215,6 +218,8 @@ export class NativeTelemetryClient extends Context.Service<
     readonly readHostResources: (
       request?: HostResourceRequest,
     ) => Effect.Effect<ResourceMonitorMemoryPressureEvent | null, NativeTelemetryClientError>;
+    // Undefined permits the Node fallback.
+    readonly readDiskSpace: (directory: string) => Effect.Effect<HostDiskSpaceReading | undefined>;
     readonly retry: Effect.Effect<boolean>;
     readonly health: Effect.Effect<NativeTelemetryClientHealth>;
     readonly subscribeHealth: Effect.Effect<
@@ -438,6 +443,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       Deferred.Deferred<ResourceMonitorMemoryPressureEvent, NativeTelemetryClientError>
     >(),
   );
+  const pendingDiskSpace = yield* Ref.make(
+    new Map<string, Deferred.Deferred<ResourceMonitorDiskSpaceEvent, NativeTelemetryClientError>>(),
+  );
   const pendingHistories = yield* Ref.make(new Map<string, PendingHistoryRequest>());
   const snapshots = yield* PubSub.sliding<NativeTelemetrySnapshot>(8);
   const healthChanges = yield* PubSub.sliding<NativeTelemetryClientHealth>(4);
@@ -458,6 +466,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     const samples = yield* Ref.getAndSet(pendingSamples, new Map());
     const processTables = yield* Ref.getAndSet(pendingProcessTables, new Map());
     const hostResources = yield* Ref.getAndSet(pendingHostResources, new Map());
+    const diskSpace = yield* Ref.getAndSet(pendingDiskSpace, new Map());
     const histories = yield* Ref.getAndSet(pendingHistories, new Map());
     yield* Effect.forEach(samples.values(), (deferred) => Deferred.fail(deferred, error), {
       discard: true,
@@ -466,6 +475,9 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       discard: true,
     });
     yield* Effect.forEach(hostResources.values(), (deferred) => Deferred.fail(deferred, error), {
+      discard: true,
+    });
+    yield* Effect.forEach(diskSpace.values(), (deferred) => Deferred.fail(deferred, error), {
       discard: true,
     });
     yield* Effect.forEach(histories.values(), (request) => Deferred.fail(request.deferred, error), {
@@ -574,6 +586,14 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
               onSome: (deferred) => Deferred.succeed(deferred, event),
             }),
           ),
+          Effect.asVoid,
+        );
+      case "diskSpace":
+        return Ref.get(pendingDiskSpace).pipe(
+          Effect.flatMap((pending) => {
+            const deferred = pending.get(event.requestId);
+            return deferred === undefined ? Effect.void : Deferred.succeed(deferred, event);
+          }),
           Effect.asVoid,
         );
       case "historyChunk":
@@ -1132,6 +1152,51 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     );
   });
 
+  const readDiskSpace = Effect.fn("NativeTelemetryClient.readDiskSpace")(function* (
+    directory: string,
+  ) {
+    const current = yield* Ref.get(state);
+    if (
+      !canCommandNativeTelemetrySidecar(current.status, Option.isSome(current.handle)) ||
+      !Option.getOrUndefined(current.hello)?.capabilities.diskSpace
+    ) {
+      return undefined;
+    }
+
+    return yield* Effect.gen(function* () {
+      const requestId = yield* random.uuidV4();
+      const deferred = yield* Deferred.make<
+        ResourceMonitorDiskSpaceEvent,
+        NativeTelemetryClientError
+      >();
+      return yield* Effect.acquireUseRelease(
+        Ref.update(pendingDiskSpace, (pending) => new Map(pending).set(requestId, deferred)),
+        () =>
+          writeCommand(Option.getOrThrow(current.handle), {
+            version: RESOURCE_MONITOR_PROTOCOL_VERSION,
+            type: "diskSpace",
+            requestId,
+            directory,
+          }).pipe(Effect.andThen(Deferred.await(deferred))),
+        () =>
+          Ref.update(pendingDiskSpace, (pending) => {
+            const next = new Map(pending);
+            next.delete(requestId);
+            return next;
+          }),
+      );
+    }).pipe(
+      Effect.timeoutOption(DISK_SPACE_REQUEST_TIMEOUT),
+      Effect.map((response): HostDiskSpaceReading => {
+        if (Option.isNone(response)) return { status: "timed-out" };
+        const { space, busy } = response.value;
+        if (space !== null) return { status: "ok", ...space };
+        return { status: busy ? "busy" : "unavailable" };
+      }),
+      Effect.orElseSucceed((): HostDiskSpaceReading => ({ status: "unavailable" })),
+    );
+  });
+
   const health = currentHealth;
 
   return NativeTelemetryClient.of({
@@ -1156,6 +1221,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
     processTable: processTable(false),
     processIdentities: processTable(true),
     readHostResources,
+    readDiskSpace,
     retry: Ref.get(state).pipe(
       Effect.flatMap((current) =>
         !canRequestNativeTelemetryRetry(current.status, Option.isSome(current.handle))
@@ -1221,6 +1287,9 @@ export const layerTest = (
       ),
       readHostResources: Effect.fn("NativeTelemetryClient.readHostResources")(function () {
         return Effect.succeed(null);
+      }),
+      readDiskSpace: Effect.fn("NativeTelemetryClient.readDiskSpace")(function () {
+        return Effect.undefined;
       }),
       retry: Effect.succeed(false),
       health,
