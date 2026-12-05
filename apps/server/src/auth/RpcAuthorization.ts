@@ -138,6 +138,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverGetHostResources]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetHostDiskDiagnostics]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetFleetRolloutBlockers]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverGetFactoryHostActivity]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetProcessResourceHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetResourceTelemetryHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRetryResourceTelemetry]: AuthDiagnosticsReadScope,

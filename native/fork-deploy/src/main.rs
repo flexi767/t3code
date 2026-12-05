@@ -732,8 +732,10 @@ fn stray_owner(record: &str, command_of: impl Fn(u32) -> Option<String>) -> Opti
         .then_some(pid)
 }
 fn is_t3_server(command: &str) -> bool {
-    (command.contains("/runtime/versions/") && command.contains(" serve"))
-        || (command.contains(DESKTOP_APP) && command.contains("/apps/server/dist/bin.mjs"))
+    command.split_once(" serve ").is_some_and(|(program, _)| {
+        program.contains("/runtime/versions/")
+            || home().is_ok_and(|directory| program == s(&directory.join(".local/bin/t3")))
+    }) || (command.contains(DESKTOP_APP) && command.contains("/apps/server/dist/bin.mjs"))
 }
 fn process_command(pid: u32) -> Option<String> {
     output("ps", &["-o", "command=", "-p", &pid.to_string()])
@@ -768,6 +770,79 @@ struct SwitchPaths {
     runtime: PathBuf,
     state: PathBuf,
 }
+struct FleetHandoff {
+    path: PathBuf,
+    record: Value,
+    _lock: fs::File,
+}
+
+impl FleetHandoff {
+    fn begin(runtime_dir: &Path, ver: &str) -> Result<Self> {
+        fs::create_dir_all(runtime_dir)?;
+        let lock = fs::File::options()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(runtime_dir.join("fleet-handoff.lock"))?;
+        lock.try_lock()
+            .map_err(|error| format!("Cannot acquire the fleet handoff lock: {error}"))?;
+        let path = runtime_dir.join("desktop-update-in-progress");
+        let started_at = now_ms();
+        let handoff = Self {
+            path,
+            _lock: lock,
+            record: json!({
+                "fleetVersion": ver, "phase": "stopping", "startedAt": started_at,
+                "expiresAt": started_at + drain::ACTIVATION_GRACE_SECONDS * 1000,
+            }),
+        };
+        let temporary = handoff.temporary();
+        fs::write(&temporary, handoff.record.to_string())?;
+        let result = (|| -> Result<()> {
+            if let Some(previous) = handoff.read() {
+                if previous["fleetVersion"].is_null()
+                    && previous["expiresAt"]
+                        .as_u64()
+                        .is_some_and(|expires| expires > started_at)
+                {
+                    return Err("A T3 update is already in progress on this host".into());
+                }
+            }
+            if handoff.path.exists() {
+                fs::remove_file(&handoff.path)?;
+            }
+            fs::hard_link(&temporary, &handoff.path)?;
+            Ok(())
+        })();
+        let _ = fs::remove_file(temporary);
+        result?;
+        Ok(handoff)
+    }
+
+    fn temporary(&self) -> PathBuf {
+        self.path
+            .with_extension(format!("{}.tmp", std::process::id()))
+    }
+
+    fn read(&self) -> Option<Value> {
+        serde_json::from_slice(&fs::read(&self.path).ok()?).ok()
+    }
+
+    fn phase(&mut self, phase: &str) -> Result<()> {
+        self.record["phase"] = phase.into();
+        let temporary = self.temporary();
+        fs::write(&temporary, self.record.to_string())?;
+        fs::rename(temporary, &self.path)?;
+        Ok(())
+    }
+
+    fn verified(self) -> Result<()> {
+        if self.read().as_ref() == Some(&self.record) {
+            fs::remove_file(self.path)?;
+        }
+        Ok(())
+    }
+}
 /// A service from upstream's `t3 service install` runs a launcher that serves this file's
 /// `activeVersion`, whatever version its unit names.
 fn launcher_state_with_version(original: &str, ver: &str) -> Result<String> {
@@ -789,25 +864,34 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
         .as_deref()
         .map(|state| launcher_state_with_version(state, ver))
         .transpose()?;
+    let mut handoff = FleetHandoff::begin(paths.state.parent().ok_or("Runtime directory")?, ver)?;
     // A helper that died mid-switch leaves the new definition behind with nothing running.
     if previous == ver {
         if let Some(state) = &state_replacement {
             fs::write(&paths.state, state)?;
         }
         link_at(&paths.launcher, &paths.runtime.join("t3"))?;
+        handoff.phase("starting")?;
         control.start()?;
+        handoff.phase("verifying")?;
         if control.verify(ver).is_ok() {
-            return Ok(());
+            return handoff.verified();
         }
         // A stray server can still hold the home's lock; stopping a healthy service here would cut live turns.
+        handoff.phase("stopping")?;
         control.stop()?;
+        handoff.phase("starting")?;
         control.start()?;
-        return control.verify(ver);
+        handoff.phase("verifying")?;
+        control.verify(ver)?;
+        return handoff.verified();
     }
     control.stop()?;
+    handoff.phase("backing-up")?;
     let ownership = match backup_owned_database(&paths.db, &paths.backup) {
         Ok(ownership) => ownership,
         Err(backup) => {
+            handoff.phase("rolling-back")?;
             control
                 .start()
                 .and_then(|()| control.verify(&previous))
@@ -816,6 +900,7 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
                         "Backup failed ({backup}); previous service failed to restart: {restart}"
                     )
                 })?;
+            handoff.verified()?;
             return Err(backup);
         }
     };
@@ -831,10 +916,15 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
     }
     link_at(&paths.launcher, &paths.runtime.join("t3"))?;
     drop(ownership);
-    let failure = match control.start().and_then(|()| control.verify(ver)) {
-        Ok(()) => return Ok(()),
+    handoff.phase("starting")?;
+    let failure = match control.start().and_then(|()| {
+        handoff.phase("verifying")?;
+        control.verify(ver)
+    }) {
+        Ok(()) => return handoff.verified(),
         Err(error) => error,
     };
+    handoff.phase("rolling-back")?;
     // A server still writing would corrupt the restore and answer the rollback's check.
     control.stop().map_err(|stop| {
         format!("{ver} failed ({failure}); rollback stopped before restoring: {stop}")
@@ -852,6 +942,7 @@ fn switch_service(ver: &str, paths: &SwitchPaths, control: &impl ServiceControl)
     drop(ownership);
     control.start()?;
     control.verify(&previous)?;
+    handoff.verified()?;
     Err(format!("{ver} failed ({failure}); rolled back to {previous}").into())
 }
 fn service_on(ver: &str) -> Result<bool> {
@@ -1062,14 +1153,22 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
     distributor::desktop_ready(ver)?;
     let db = state_db()?;
     let runtime_record = db.with_file_name("server-runtime.json");
+    let previous =
+        installed_version(&installed).ok_or("Cannot verify the previous desktop version")?;
+    let mut handoff = FleetHandoff::begin(&home()?.join(".t3/runtime"), ver)?;
     quit_desktop()?;
     stop_stray_owner(&runtime_record)?;
+    handoff.phase("backing-up")?;
     let ownership = match backup_owned_database(&db, &saved) {
         Ok(ownership) => ownership,
         Err(backup) => {
-            run("open", &[s(&installed)]).map_err(|restart| {
-                format!("Backup failed ({backup}); previous app failed to reopen: {restart}")
-            })?;
+            handoff.phase("rolling-back")?;
+            run("open", &[s(&installed)])
+                .and_then(|()| verify(&previous))
+                .map_err(|restart| {
+                    format!("Backup failed ({backup}); previous app failed to reopen: {restart}")
+                })?;
+            handoff.verified()?;
             return Err(backup);
         }
     };
@@ -1087,10 +1186,14 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
         stop_stray_owner(&runtime_record)?;
     }
     drop(ownership);
-    run("open", &[s(&installed)])?;
-    let Err(failure) = verify(ver) else {
-        return Ok(());
+    handoff.phase("starting")?;
+    let Err(failure) = run("open", &[s(&installed)]).and_then(|()| {
+        handoff.phase("verifying")?;
+        verify(ver)
+    }) else {
+        return handoff.verified();
     };
+    handoff.phase("rolling-back")?;
     quit_desktop()?;
     stop_stray_owner(&runtime_record)?;
     let ownership = restore_database(&db, &saved).map_err(|restore| {
@@ -1103,6 +1206,8 @@ fn activate_local(ver: &str, builds: &Path, force: bool) -> Result<()> {
     }
     drop(ownership);
     run("open", &[s(&installed)])?;
+    verify(&previous)?;
+    handoff.verified()?;
     Err(format!("M5 failed ({failure}); restored the previous app and database").into())
 }
 fn parse_activation(flags: &BTreeMap<String, String>) -> Result<Activation> {
@@ -1674,6 +1779,14 @@ mod tests {
             )
         };
         assert_eq!(stray_owner(record, ssh_launched), Some(6236));
+        let launcher = home().unwrap().join(".local/bin/t3");
+        assert_eq!(
+            stray_owner(record, |_| Some(format!(
+                "{} serve --port 3773",
+                launcher.display()
+            ))),
+            Some(6236)
+        );
         assert_eq!(stray_owner(record, desktop_backend), Some(6236));
         assert_eq!(stray_owner(record, |_| None), None);
         assert_eq!(
@@ -2001,6 +2114,11 @@ mod tests {
     }
     impl ServiceControl for FakeService {
         fn stop(&self) -> Result<()> {
+            assert!(
+                self.db
+                    .with_file_name("desktop-update-in-progress")
+                    .exists()
+            );
             let stopped_before = self.log.borrow().iter().any(|entry| entry == "stop");
             self.log.borrow_mut().push("stop".into());
             if self.stuck_stop && stopped_before {
@@ -2013,6 +2131,11 @@ mod tests {
             Ok(())
         }
         fn verify(&self, ver: &str) -> Result<()> {
+            assert!(
+                self.db
+                    .with_file_name("desktop-update-in-progress")
+                    .exists()
+            );
             self.log.borrow_mut().push(format!("verify {ver}"));
             if ver == self.bad_version {
                 // What a failed version's migrations leave behind.
@@ -2141,8 +2264,10 @@ mod tests {
         let bad = "2.0.0-preview.20260101.1";
         assert!(switch_service(bad, &paths, &control(bad)).is_err());
         assert_eq!(fs::read_to_string(&paths.state).unwrap(), old);
+        assert!(!db.with_file_name("desktop-update-in-progress").exists());
         let good = "3.0.0-preview.20260101.1";
         switch_service(good, &paths, &control("")).unwrap();
+        assert!(!db.with_file_name("desktop-update-in-progress").exists());
         assert_eq!(active(&paths), json!({"protocol":4,"activeVersion":good}));
         // A launcher mid-update owns the selection; overwriting it would strand that update.
         fs::write(

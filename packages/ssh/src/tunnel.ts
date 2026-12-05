@@ -867,6 +867,17 @@ try {
 } catch {}
 NODE
 }
+# Only the fleet coordinator can decide that its replacement or rollback is verified.
+FLEET_WAITED=0
+while grep -Fq '"fleetVersion":' "$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@" 2>/dev/null &&
+    [ -n "$(update_remaining 2>/dev/null || true)" ]; do
+  if [ "$FLEET_WAITED" -ge @@T3_UPDATE_TTL_SECONDS@@ ]; then
+    printf 'T3 is still updating on the remote host. Retry once its server is ready.\\n' >&2
+    exit 1
+  fi
+  sleep 1
+  FLEET_WAITED=$((FLEET_WAITED + 1))
+done
 REMOTE_PID="$(cat "$PID_FILE" 2>/dev/null || true)"
 REMOTE_PORT="$(cat "$PORT_FILE" 2>/dev/null || true)"
 REMOTE_MANAGED="$(cat "$MANAGED_FILE" 2>/dev/null || true)"
@@ -1055,6 +1066,10 @@ if [ -z "$REMOTE_PORT" ]; then
     else
       printf 'Failed to find an available port on the remote host. Ensure node is available on PATH.\\n' >&2
     fi
+    exit 1
+  fi
+  if [ -f "$DEFAULT_SERVER_HOME/runtime/@@T3_UPDATE_MARKER_FILE@@" ] && [ -n "$(update_remaining 2>/dev/null || true)" ]; then
+    printf 'T3 is still updating on the remote host. Retry once its server is ready.\\n' >&2
     exit 1
   fi
   # Start this launch's log empty. Unlink rather than truncate: a process from an

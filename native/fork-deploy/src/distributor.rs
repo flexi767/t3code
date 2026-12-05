@@ -381,8 +381,8 @@ pub fn submit(operation: &str, ver: &str, flags: &BTreeMap<String, String>) -> R
 }
 
 pub fn launch(operation: &str, ver: &str, flags: &BTreeMap<String, String>) -> Result<()> {
-    Release::new(release_path(ver)?, ver)?;
-    let helper = env::current_exe()?;
+    let release = Release::new(release_path(ver)?, ver)?;
+    let helper = release.verify_file(LINUX_HELPER)?;
     let mut command = vec![
         "--user".to_string(),
         "--collect".into(),
@@ -654,55 +654,67 @@ fn verify_fleet(hosts: &[Host], runner: &[u8], ver: &str, source: &str) -> Resul
 enum FactoryAction {
     Read,
     Pause,
-    Resume,
+    Resume(u64),
 }
 
 fn with_factory_pause(
     state: &Path,
-    control: impl Fn(FactoryAction) -> Result<bool>,
+    control: impl Fn(FactoryAction) -> Result<Option<u64>>,
     activate: impl FnOnce(&dyn Fn() -> Result<()>) -> Result<()>,
 ) -> Result<()> {
-    let paused = control(FactoryAction::Read)?;
-    let owned = match fs::read_to_string(state) {
-        Ok(record) if matches!(record.as_str(), "held" | "switching") => true,
-        Ok(_) => return Err(format!("Invalid factory pause record: {}", state.display()).into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+    let current = control(FactoryAction::Read)?;
+    let saved = match fs::read_to_string(state) {
+        Ok(record) => serde_json::from_str::<Value>(&record).ok(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error.into()),
     };
-    if paused && !owned {
+    let owns_current =
+        current.is_some() && saved.as_ref().and_then(|record| record["event"].as_u64()) == current;
+    if current.is_some() && !owns_current {
         println!("The factory is already paused. The rollout will preserve that pause.");
         return activate(&|| Ok(()));
     }
 
-    fn record(path: &Path, phase: &str) -> Result<()> {
-        let temporary = path.with_extension("tmp");
-        fs::write(&temporary, phase)?;
-        fs::rename(temporary, path)?;
-        Ok(())
-    }
-
-    if !owned {
-        // Record ownership before the API call so a lost response can be recovered.
-        record(state, "held")?;
-    }
-    let result = (|| {
-        if !paused && !control(FactoryAction::Pause)? {
-            return Err("Could not verify the Software Factory pause".into());
+    let event = match current {
+        Some(event) => event,
+        None => {
+            control(FactoryAction::Pause)?.ok_or("Could not verify the Software Factory pause")?
         }
-        println!("Software Factory dispatch paused for the rollout.");
-        activate(&|| record(state, "switching"))
-    })();
-
-    if result.is_err() && fs::read_to_string(state)? == "switching" {
+    };
+    let record = |phase: &str| -> Result<()> {
+        let temporary = state.with_extension("tmp");
+        fs::write(
+            &temporary,
+            json!({"event": event, "phase": phase}).to_string(),
+        )?;
+        fs::rename(temporary, state)?;
+        Ok(())
+    };
+    let prior_switch = owns_current && saved.is_some_and(|value| value["phase"] == "switching");
+    let switched = std::cell::Cell::new(prior_switch);
+    record(if prior_switch { "switching" } else { "held" })?;
+    println!("Software Factory dispatch paused for the rollout.");
+    let result = activate(&|| {
+        record("switching")?;
+        switched.set(true);
+        Ok(())
+    });
+    if result.is_err() && switched.get() {
         eprintln!("Software Factory stays paused until a complete rollout is verified.");
         return result;
     }
+
     let resume = (|| -> Result<()> {
-        if control(FactoryAction::Resume)? {
-            return Err("The pause label is still present".into());
+        let remaining = control(FactoryAction::Resume(event))?;
+        if remaining == Some(event) {
+            return Err("The rollout's pause is still present".into());
         }
         fs::remove_file(state)?;
-        println!("Software Factory dispatch resumed.");
+        if remaining.is_none() {
+            println!("Software Factory dispatch resumed.");
+        } else {
+            println!("An independent Software Factory pause was preserved.");
+        }
         Ok(())
     })();
     match (result, resume) {
@@ -712,66 +724,73 @@ fn with_factory_pause(
     }
 }
 
-fn factory_issue(action: FactoryAction) -> Result<bool> {
-    let read = || -> Result<bool> {
-        Ok(output(
-            "timeout",
-            &[
-                "20",
-                "gh",
-                "api",
-                FACTORY_LABELS,
-                "--paginate",
-                "--jq",
-                ".[].name",
-            ],
-        )?
+fn latest_factory_pause_event() -> Result<Option<(u64, bool)>> {
+    let events = output(
+        "timeout",
+        &[
+            "20",
+            "gh",
+            "api",
+            "repos/flexi767/caria/issues/1/events?per_page=100",
+            "--paginate",
+            "--jq",
+            r#".[] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "pause") | [.id, .event] | @tsv"#,
+        ],
+    )?;
+    events
         .lines()
-        .any(|label| label == "pause"))
-    };
-    let apply = |args: &[&str], expected: bool| -> Result<bool> {
-        let mut last_error = "Factory pause label did not reach the requested state".to_string();
-        for _ in 0..3 {
-            let change = output("timeout", args);
-            match read() {
-                Ok(paused) if paused == expected => return Ok(paused),
-                Ok(_) => {
-                    if let Err(error) = change {
-                        last_error = error.to_string();
-                    }
-                }
-                Err(error) => last_error = error.to_string(),
-            }
-        }
-        Err(last_error.into())
-    };
+        .last()
+        .map(|line| -> Result<_> {
+            let (id, event) = line.split_once('\t').ok_or("Invalid Factory pause event")?;
+            Ok((id.parse()?, event == "labeled"))
+        })
+        .transpose()
+}
+
+fn factory_issue(action: FactoryAction) -> Result<Option<u64>> {
+    let before = latest_factory_pause_event()?;
+    let active = |event: Option<(u64, bool)>| event.and_then(|(id, paused)| paused.then_some(id));
     match action {
-        FactoryAction::Read => read(),
-        FactoryAction::Pause => apply(
-            &[
-                "20",
-                "gh",
-                "api",
-                FACTORY_LABELS,
-                "--method",
-                "POST",
-                "-f",
-                "labels[]=pause",
-            ],
-            true,
-        ),
-        FactoryAction::Resume => apply(
-            &[
-                "20",
-                "gh",
-                "api",
-                &format!("{FACTORY_LABELS}/pause"),
-                "--method",
-                "DELETE",
-                "--silent",
-            ],
-            false,
-        ),
+        FactoryAction::Read => Ok(active(before)),
+        FactoryAction::Pause => {
+            if active(before).is_some() {
+                return Err(
+                    "An independent pause appeared before the rollout could pause dispatch".into(),
+                );
+            }
+            output(
+                "timeout",
+                &[
+                    "20",
+                    "gh",
+                    "api",
+                    FACTORY_LABELS,
+                    "--method",
+                    "POST",
+                    "-f",
+                    "labels[]=pause",
+                ],
+            )?;
+            Ok(active(latest_factory_pause_event()?))
+        }
+        FactoryAction::Resume(expected) => {
+            if active(before) != Some(expected) {
+                return Ok(active(before));
+            }
+            output(
+                "timeout",
+                &[
+                    "20",
+                    "gh",
+                    "api",
+                    &format!("{FACTORY_LABELS}/pause"),
+                    "--method",
+                    "DELETE",
+                    "--silent",
+                ],
+            )?;
+            Ok(active(latest_factory_pause_event()?))
+        }
     }
 }
 
@@ -1034,26 +1053,30 @@ mod tests {
         use FactoryAction::{Pause, Read, Resume};
 
         for (manual, switches, fails, expected, remaining) in [
-            (false, true, false, vec![Read, Pause, Resume], false),
-            (false, false, true, vec![Read, Pause, Resume], false),
+            (false, true, false, vec![Read, Pause, Resume(10)], false),
+            (false, false, true, vec![Read, Pause, Resume(10)], false),
             (false, true, true, vec![Read, Pause], true),
             (true, true, false, vec![Read], true),
         ] {
             let dir = crate::tests::temporary("factory-pause");
             let state = dir.join(".factory-pause");
-            let paused = Cell::new(manual);
+            let paused = Cell::new(manual.then_some(20));
             let actions = RefCell::new(Vec::new());
             let control = |action| {
                 actions.borrow_mut().push(action);
                 match action {
                     Read => {}
-                    Pause => paused.set(true),
-                    Resume => paused.set(false),
+                    Pause => paused.set(Some(10)),
+                    Resume(expected) if paused.get() == Some(expected) => paused.set(None),
+                    Resume(_) => {}
                 }
                 Ok(paused.get())
             };
             let result = with_factory_pause(&state, control, |switching| {
-                assert!(paused.get(), "the factory must pause before activation");
+                assert!(
+                    paused.get().is_some(),
+                    "the factory must pause before activation"
+                );
                 if switches {
                     switching()?;
                 }
@@ -1065,7 +1088,7 @@ mod tests {
             });
             assert_eq!(result.is_err(), fails);
             assert_eq!(*actions.borrow(), expected);
-            assert_eq!(paused.get(), remaining);
+            assert_eq!(paused.get().is_some(), remaining);
             assert_eq!(state.exists(), remaining && !manual);
 
             if switches && fails {
@@ -1073,13 +1096,52 @@ mod tests {
                     with_factory_pause(&state, control, |_| Err("preflight failed".into()))
                         .is_err()
                 );
-                assert!(paused.get());
+                assert_eq!(paused.get(), Some(10));
                 with_factory_pause(&state, control, |_| Ok(())).unwrap();
-                assert!(!paused.get());
+                assert_eq!(paused.get(), None);
                 assert!(!state.exists());
             }
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn an_operator_pause_replacing_a_rollout_pause_survives() {
+        let dir = crate::tests::temporary("replaced-pause");
+        let state = dir.join(".factory-pause");
+        for saved in ["switching", r#"{"event":10,"phase":"switching"}"#] {
+            fs::write(&state, saved).unwrap();
+            with_factory_pause(
+                &state,
+                |action| {
+                    assert_eq!(action, FactoryAction::Read);
+                    Ok(Some(20))
+                },
+                |switching| switching(),
+            )
+            .unwrap();
+        }
+        let pause = Cell::new(None);
+        with_factory_pause(
+            &state,
+            |action| {
+                match action {
+                    FactoryAction::Read => {}
+                    FactoryAction::Pause => pause.set(Some(10)),
+                    FactoryAction::Resume(expected) => assert_ne!(pause.get(), Some(expected)),
+                }
+                Ok(pause.get())
+            },
+            |switching| {
+                switching()?;
+                pause.set(Some(20));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(pause.get(), Some(20));
+        assert!(!state.exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

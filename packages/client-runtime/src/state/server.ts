@@ -1807,6 +1807,13 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 5_000,
       refreshIntervalMs: 5_000,
     }),
+    factoryHostActivity: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:factory-host-activity",
+      tag: WS_METHODS.serverGetFactoryHostActivity,
+      idleTtlMs: 0,
+      staleTimeMs: 60_000,
+      refreshIntervalMs: 60_000,
+    }),
     hostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:host-resources",
       idleTtlMs: 0,

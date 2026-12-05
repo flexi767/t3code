@@ -173,7 +173,7 @@ export const layer = Layer.effect(
       pid: number,
     ) {
       const marker = yield* fileSystem.readFileString(updateMarkerPath).pipe(Effect.option);
-      if (Option.isNone(marker)) {
+      if (Option.isNone(marker) || marker.value.includes('"fleetVersion":')) {
         return;
       }
       yield* fileSystem.readFileString(serverRuntimePath).pipe(

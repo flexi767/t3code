@@ -107,6 +107,20 @@ export function hostPressureCulprit(
   return pressure.heaviestAgents.find((agent) => agent.threadId === threadId) ?? null;
 }
 
+export const FleetRolloutStatus = Schema.Struct({
+  version: Schema.String,
+  phase: Schema.Literals([
+    "draining",
+    "stopping",
+    "backing-up",
+    "starting",
+    "verifying",
+    "rolling-back",
+  ]),
+  startedAt: NonNegativeInt,
+});
+export type FleetRolloutStatus = typeof FleetRolloutStatus.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
@@ -116,6 +130,7 @@ export const HostResourcesSnapshot = Schema.Struct({
   /** Absent from older servers. */
   diskFreeBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+  rollout: Schema.optionalKey(FleetRolloutStatus),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
 

@@ -273,6 +273,7 @@ ${script}`,
       events: NodeFS.readFileSync(NodePath.join(home, "events"), "utf8").trim().split("\n"),
       now: Number(NodeFS.readFileSync(NodePath.join(home, "clock"), "utf8")),
       markerExists: NodeFS.existsSync(markerPath),
+      serverStarted: NodeFS.existsSync(NodePath.join(home, "started-server")),
     };
   } finally {
     NodeFS.rmSync(home, { recursive: true, force: true });

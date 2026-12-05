@@ -669,6 +669,7 @@ export const WS_METHODS = {
   serverGetTraceDiagnostics: "server.getTraceDiagnostics",
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetFleetRolloutBlockers: "server.getFleetRolloutBlockers",
+  serverGetFactoryHostActivity: "server.getFactoryHostActivity",
   serverGetHostResources: "server.getHostResources",
   serverGetHostDiskDiagnostics: "server.getHostDiskDiagnostics",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
@@ -1269,6 +1270,39 @@ export type FleetRolloutBlockers = typeof FleetRolloutBlockers.Type;
 const WsServerGetFleetRolloutBlockersRpc = Rpc.make(WS_METHODS.serverGetFleetRolloutBlockers, {
   payload: Schema.Struct({}),
   success: Schema.NullOr(FleetRolloutBlockers),
+  error: EnvironmentAuthorizationError,
+});
+
+export const FactoryHostActivity = Schema.Struct({
+  version: Schema.Literal(1),
+  supervisors: Schema.Array(Schema.Struct({ host: TrimmedNonEmptyString, threadId: ThreadId })),
+  running: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        kind: Schema.Literals(["verify", "landing"]),
+        host: TrimmedNonEmptyString,
+        issue: Schema.NullOr(NonNegativeInt),
+        project: Schema.NullOr(TrimmedNonEmptyString),
+        startedAt: IsoDateTime,
+      }),
+    ),
+  ),
+  failures: Schema.Array(
+    Schema.Struct({
+      kind: Schema.Literals(["verify", "landing"]),
+      host: TrimmedNonEmptyString,
+      id: Schema.NullOr(TrimmedNonEmptyString),
+      issue: Schema.NullOr(NonNegativeInt),
+      project: Schema.NullOr(TrimmedNonEmptyString),
+      at: IsoDateTime,
+    }),
+  ),
+});
+export type FactoryHostActivity = typeof FactoryHostActivity.Type;
+
+const WsServerGetFactoryHostActivityRpc = Rpc.make(WS_METHODS.serverGetFactoryHostActivity, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(FactoryHostActivity),
   error: EnvironmentAuthorizationError,
 });
 
@@ -2773,6 +2807,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetTraceDiagnosticsRpc,
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetFleetRolloutBlockersRpc,
+  WsServerGetFactoryHostActivityRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetHostDiskDiagnosticsRpc,
   WsServerGetProcessResourceHistoryRpc,

@@ -3098,9 +3098,14 @@ export const layerWsRpc = (
             maxFiles: config.traceMaxFiles,
           }),
         [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
-        [WS_METHODS.serverGetHostResources]: (_input) => hostResources.read,
+        [WS_METHODS.serverGetHostResources]: (_input) =>
+          Effect.all([hostResources.read, fleetRolloutDiagnostics.status], { concurrency: 2 }).pipe(
+            Effect.map(([resources, rollout]) => (rollout ? { ...resources, rollout } : resources)),
+          ),
         [WS_METHODS.serverGetHostDiskDiagnostics]: (_input) => hostResources.readDiskVolumes,
         [WS_METHODS.serverGetFleetRolloutBlockers]: (_input) => fleetRolloutDiagnostics.blockers,
+        [WS_METHODS.serverGetFactoryHostActivity]: (_input) =>
+          fleetRolloutDiagnostics.factoryActivity,
         [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
           processResourceMonitor.readHistory(input),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>

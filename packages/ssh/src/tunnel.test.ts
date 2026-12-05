@@ -1313,6 +1313,35 @@ describe("SSH launch during desktop update", () => {
     }),
   );
 
+  it.effect("waits for the coordinator even while the old managed server answers", () =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        marker: { fleetVersion: "1.2.3", startedAt: 0, expiresAt: 60_000 },
+        initialPort: 3773,
+        readyAt: 2_000,
+        clearMarkerOnReady: true,
+      });
+      assert.deepEqual(result.output, { remotePort: 4888, serverKind: "external" });
+      assert.equal(result.now, 2_000);
+      assert.isFalse(result.events.some((event) => event.startsWith("start ")));
+    }),
+  );
+
+  it.effect.each([
+    ["desktop", {}],
+    ["fleet", { fleetVersion: "1.2.3" }],
+  ] as const)("does not start a competing server after the %s update wait expires", ([, marker]) =>
+    Effect.gen(function* () {
+      const result = runLauncher(yield* captureLauncher, {
+        marker: { ...marker, startedAt: 0, expiresAt: 15 * 60_000 },
+        allowFailure: true,
+      });
+      assert.equal(result.status, 1);
+      assert.include(result.stderr, "T3 is still updating");
+      assert.isFalse(result.serverStarted);
+    }),
+  );
+
   it.effect("reuses a recorded managed server without runtime metadata or an update wait", () =>
     Effect.gen(function* () {
       const result = runLauncher(yield* captureLauncher, {

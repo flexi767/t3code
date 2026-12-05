@@ -1175,7 +1175,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ),
           ),
         );
-  const threads = useQuietThreadShells();
+  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  const threads = useQuietThreadShells(isSearchingThreads);
   const threadCosts = useThreadCosts(
     connectedEnvironmentIds,
     projectScopeMenuState.open || threadFilter.costRange !== null,
@@ -1275,7 +1276,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             ? directKey
             : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
         })();
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
   // The open draft's first send names its thread in place; a finalized draft reached by
   // navigation resolves through its redirect instead, and still reveals.
   const routeKeyInPlace = routeDraftThread?.promotedTo != null;

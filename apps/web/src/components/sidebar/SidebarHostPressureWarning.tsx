@@ -23,17 +23,19 @@ import {
   threadIssueKeyOf,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { TriangleAlertIcon, XIcon } from "lucide-react";
 import { memo } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
+import { useClientSettings } from "../../hooks/useSettings";
 import { formatBytes } from "../../lib/formatBytes";
 import { useServerConfigs, useThreadShells } from "../../state/entities";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { formatNumericDateTime } from "../../timestampFormat";
 import { useForceStopThread } from "../chat/useForceStopThread";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
@@ -213,21 +215,33 @@ export function HostActivityElapsed(props: {
   readonly environmentId: EnvironmentId;
   readonly since: number | null;
   readonly kind: "pressure" | "agent" | "request";
+  readonly phase?: string | undefined;
 }) {
   const gt = useGT();
-  const locale = useLocale();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const messages = useMessages();
   const now = useNowSecond();
   const since = props.since;
   if (since === null) return <T>Start time unavailable</T>;
-  const date = new Date(since);
-  const started = date.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" });
+  const dateTime = new Date(since).toISOString();
+  const started = formatNumericDateTime(dateTime, timestampFormat);
   const duration = formatWorkingDurationLabel(
     toServerClock(props.environmentId, now) - since,
     messages,
   );
+  if (props.phase !== undefined) {
+    const phase = props.phase;
+    const compactStart = started.replace(", ", " ");
+    return (
+      <time dateTime={dateTime}>
+        {props.kind === "request"
+          ? gt`${{ phase }} ${{ duration }} · Requested ${{ started: compactStart }}`
+          : gt`${{ phase }} ${{ duration }} · Started ${{ started: compactStart }}`}
+      </time>
+    );
+  }
   return (
-    <time dateTime={date.toISOString()}>
+    <time dateTime={dateTime}>
       {props.kind === "pressure"
         ? gt`Severe since ${{ started }} · ${{ duration }}`
         : props.kind === "request"

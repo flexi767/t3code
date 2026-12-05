@@ -124,6 +124,10 @@ directly, without the launcher described in
 do not apply here. K's, S's and R's services run that launcher, which serves the `activeVersion` in
 `~/.t3/runtime/service-state.json` rather than the unit's version, so the switch sets
 and restores that field with the unit. It refuses while the launcher has an update in progress.
+An SSH reconnect waits while the fleet helper stops, backs up, and verifies the
+managed server. If the reconnect wait expires first, it returns an update error
+so the client can retry without starting a second server. The helper also keeps
+the gate in place while it verifies a rollback.
 
 ## Distributor setup
 
@@ -132,8 +136,9 @@ aliases. Its systemd user needs authenticated `gh` access to change the pause
 label on the factory issue. R builds the Linux `t3-fork-deploy` helper with
 `cargo build --locked --release --manifest-path native/fork-deploy/Cargo.toml`.
 Install the helper to `~/.local/bin` on R.
-R's installed helper runs one transient `t3-fork-rollout.service`, so two
-rollouts cannot switch the fleet at the same time. To disable submissions,
+R's installed helper starts one transient `t3-fork-rollout.service` using the
+release archive's verified Linux helper. Two rollouts cannot switch the fleet at
+the same time. To disable submissions,
 remove the installed helper on R after the job finishes. Keep the release
 archive for recovery; rollouts prune it to the newest three versions.
 
