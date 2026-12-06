@@ -2996,9 +2996,7 @@ export const layer: Layer.Layer<
           worktreePath: projection.thread.worktreePath,
           inheritedBackgroundTurnItems: [],
         });
-        const routableSubagents = projection.subagents.filter((subagent) =>
-          RunExecutionService.canRouteRelatedSubagent(subagent.status),
-        );
+        const { routableSubagents } = projection;
         yield* runExecution.startRootRun({
           commandId: CommandId.make(`command:effect:provider-turn.resume:${run.id}`),
           appThread: projection.thread,
