@@ -9,6 +9,7 @@ import {
 import { Minimize2Icon } from "lucide-react";
 import { composerFloatingLayerProps } from "./composerEventScope";
 import { useClientSettings } from "../../hooks/useSettings";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatNumericDateTime } from "../../timestampFormat";
 
 function formatPercentage(value: number | null): string | null {
@@ -31,6 +32,7 @@ export function ContextWindowMeter(props: {
 }) {
   const { modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const formattingLocale = useFormattingLocale();
   const missing = props.usage === null;
   const usage = props.usage ?? {
     usedPercentage: null,
@@ -78,7 +80,7 @@ export function ContextWindowMeter(props: {
                 ? "Context usage unavailable"
                 : usage.maxTokens !== null && usedPercentage
                   ? `Context window ${usedPercentage} used`
-                  : `Context window ${formatContextWindowTokens(usage.usedTokens)} tokens used`
+                  : `Context window ${formatContextWindowTokens(usage.usedTokens, formattingLocale)} tokens used`
             }`}
           >
             <span
@@ -141,13 +143,13 @@ export function ContextWindowMeter(props: {
                   <span>{usedPercentage}</span>
                   <span className="mx-1">·</span>
                   <span>
-                    {formatContextWindowTokens(usage.usedTokens)}/
-                    {formatContextWindowTokens(usage.maxTokens ?? null)}
+                    {formatContextWindowTokens(usage.usedTokens, formattingLocale)}/
+                    {formatContextWindowTokens(usage.maxTokens ?? null, formattingLocale)}
                   </span>
                 </div>
               ) : (
                 <div className="text-secondary-label text-2xs tabular-nums">
-                  {formatContextWindowTokens(usage.usedTokens)}
+                  {formatContextWindowTokens(usage.usedTokens, formattingLocale)}
                 </div>
               )}
             </div>
@@ -171,7 +173,7 @@ export function ContextWindowMeter(props: {
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
               <span className="text-secondary-label">Total processed</span>
               <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(totalProcessedTokens)}
+                {formatContextWindowTokens(totalProcessedTokens, formattingLocale)}
               </span>
             </div>
           ) : null}
@@ -179,7 +181,10 @@ export function ContextWindowMeter(props: {
             <div className="flex items-center justify-between gap-3 text-2xs">
               <span>Remaining</span>
               <span>
-                {formatContextWindowTokens(Math.max(0, usage.maxTokens - usage.usedTokens))}
+                {formatContextWindowTokens(
+                  Math.max(0, usage.maxTokens - usage.usedTokens),
+                  formattingLocale,
+                )}
               </span>
             </div>
           ) : null}
