@@ -875,6 +875,7 @@ describe("HostResources pressure on Linux", () => {
       // Including root now starts one extra probe, while the original probes remain in flight.
       expect(host.statfsCalls).toBe(3);
     }).pipe(
+      Effect.ensuring(Effect.sync(setup)),
       Effect.provide(
         pressured({
           "/proc/pressure/cpu": ["some avg10=0.00 avg60=0.00\nfull avg10=0.00 avg60=0.00\n"],
