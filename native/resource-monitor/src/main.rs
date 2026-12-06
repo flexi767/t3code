@@ -1,3 +1,5 @@
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod benchmark;
 mod disk_space;
 mod host_resources;
 #[cfg(target_os = "linux")]
@@ -1348,6 +1350,15 @@ fn main() -> io::Result<()> {
 
     let (sender, receiver) = mpsc::sync_channel(INPUT_QUEUE_CAPACITY);
     spawn_input_reader(sender.clone());
+    run_monitor(writer, sender, receiver, disk_space::read)
+}
+
+fn run_monitor(
+    mut writer: impl Write,
+    sender: SyncSender<Input>,
+    receiver: mpsc::Receiver<Input>,
+    read_disk: impl Fn(&str) -> Option<disk_space::DiskSpace> + Clone + Send + 'static,
+) -> io::Result<()> {
     let mut disk_probes = disk_space::DiskProbes::default();
     let mut collector = Collector::new();
     let mut history = HistoryRecorder::default();
@@ -1590,9 +1601,10 @@ fn main() -> io::Result<()> {
                     } => {
                         let reply_id = request_id.clone();
                         let sender = sender.clone();
+                        let read_disk = read_disk.clone();
                         if !disk_space::SUPPORTED
                             || !disk_probes.start(&directory, move |directory| {
-                                let space = disk_space::read(&directory);
+                                let space = read_disk(&directory);
                                 let _ = sender.send(Input::DiskSpace {
                                     directory,
                                     request_id: reply_id,
