@@ -22,6 +22,7 @@ export function decide(
     test_web: boolean;
     test_server: boolean;
     rust: boolean;
+    rust_crates: string;
     release_smoke: boolean;
     mobile_native: boolean;
   };

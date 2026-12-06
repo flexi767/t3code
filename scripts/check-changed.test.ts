@@ -107,6 +107,37 @@ describe("check:changed", () => {
     // A script-only change still builds the app it opens.
     assert.isTrue(decide(["scripts/smoke-desktop-app.ts"], packages, false).outputs.build);
   });
+
+  it("tests changed Rust crates and keeps the full suite for shared changes or an unknown diff", () => {
+    const packages = readWorkspace();
+    const allCrates = "resource-monitor kde-snap-shot hyprland-snap-shot";
+    const crateSelection = (files: ReadonlyArray<string> | null, full = false) => {
+      const { rust, rust_crates } = decide(files, packages, full).outputs;
+      return { rust, rust_crates };
+    };
+    const resourceMonitor = "native/resource-monitor/src/main.rs";
+    const hyprland = "native/hyprland-snap-shot/Cargo.lock";
+    assert.deepStrictEqual(crateSelection([resourceMonitor]), {
+      rust: true,
+      rust_crates: "resource-monitor",
+    });
+    assert.deepStrictEqual(crateSelection([hyprland, resourceMonitor, hyprland]), {
+      rust: true,
+      rust_crates: "resource-monitor hyprland-snap-shot",
+    });
+    for (const [files, full] of [
+      [[resourceMonitor], true],
+      [[resourceMonitor, ".cargo/config.toml"], false],
+      [[".github/workflows/ci.yml"], false],
+      [null, false],
+    ] as const) {
+      assert.deepStrictEqual(crateSelection(files, full), { rust: true, rust_crates: allCrates });
+    }
+    assert.deepStrictEqual(crateSelection(["docs/user/telemetry.md"]), {
+      rust: false,
+      rust_crates: "",
+    });
+  });
 });
 
 // Hooks export GIT_DIR and GIT_INDEX_FILE, and user config or the default
