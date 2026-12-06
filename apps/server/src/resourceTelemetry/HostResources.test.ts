@@ -183,6 +183,7 @@ describe("HostResources.layer", () => {
       type: "memoryPressure" as const,
       requestId: "test",
       level: null,
+      verifyProcesses: { sampledAt: 123, starts: [[42, "7198"]] as const },
       linux: {
         cpuSomeAvg60: 0.3,
         memoryFullAvg60: 0.7,
@@ -206,6 +207,7 @@ describe("HostResources.layer", () => {
       expect(observation.resources.cpuUtilization).toBeCloseTo(0.5);
       expect(observation.resources.availableMemoryBytes).toBe(500 * MiB);
       expect(observation.resources.totalMemoryBytes).toBe(GiB);
+      expect(observation.verifyProcesses).toEqual(nativeReading.verifyProcesses);
       expect(observation.linux).toMatchObject({
         cpuSomeAvg60: 0.3,
         memoryFullAvg60: 0.7,

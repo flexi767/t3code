@@ -9,6 +9,7 @@ import type {
   HostPressureLevel,
   HostPressureSevereSince,
   HostResourcesSnapshot,
+  ResourceMonitorMemoryPressureEvent,
 } from "@t3tools/contracts";
 import { CALM_HOST_PRESSURE, HOST_PRESSURE_KINDS, ThreadId } from "@t3tools/contracts";
 import * as AgentScope from "@t3tools/shared/AgentScope";
@@ -31,6 +32,7 @@ export const HOST_SAMPLE_INTERVAL = "30 seconds";
 
 type HostObservation = {
   readonly resources: HostResourcesSnapshot;
+  readonly verifyProcesses?: ResourceMonitorMemoryPressureEvent["verifyProcesses"];
   readonly darwinMemoryLevel: number | null;
   readonly darwinAvailableMemoryBytes: number | null;
   readonly loadOne: number | null;
@@ -371,6 +373,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       if (native?.linux !== undefined) {
         return {
           ...native.linux,
+          verifyProcesses: native.verifyProcesses,
           sampledAt: yield* Clock.currentTimeMillis,
           native: true as const,
         };
@@ -642,6 +645,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       },
       darwinMemoryLevel,
       darwinAvailableMemoryBytes,
+      verifyProcesses: kernel?.native ? kernel.verifyProcesses : darwin?.verifyProcesses,
       loadOne: platform === "win32" ? null : (NodeOS.loadavg()[0] ?? null),
       linux:
         kernel === null

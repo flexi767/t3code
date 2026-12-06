@@ -277,6 +277,7 @@ export const layer = Layer.effectDiscard(
 
     const publish = Effect.fn("HostStatusSnapshot.publish")(function* () {
       const pressure = (yield* Ref.get(latestPressure)) ?? (yield* readPressure);
+      const { verifyProcesses: _verifyProcesses, ...reportPressure } = pressure;
       const startedAt = yield* Clock.currentTimeMillis;
       const shell = yield* readShell().pipe(Effect.orElseSucceed(() => undefined));
       const shellReadAt = yield* Clock.currentTimeMillis;
@@ -285,7 +286,7 @@ export const layer = Layer.effectDiscard(
         : null;
       const reportedAt = yield* Clock.currentTimeMillis;
       yield* writeSnapshot("host-status-v1.json", {
-        ...pressure,
+        ...reportPressure,
         reportedAt,
         shell,
         usage: latestUsage?.usage ?? null,

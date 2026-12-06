@@ -172,6 +172,17 @@ struct MemoryPressureEvent<'a> {
     #[cfg(target_os = "macos")]
     #[serde(skip_serializing_if = "Option::is_none")]
     available_memory_bytes: Option<u64>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    verify_processes: Option<VerifyProcessStarts>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VerifyProcessStarts {
+    sampled_at: u64,
+    starts: Vec<(u32, String)>,
 }
 
 #[derive(Debug, Serialize)]
@@ -526,6 +537,8 @@ struct Collector {
     system: System,
     sequence: u64,
     cpu_baseline_refreshed_at: Option<Instant>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    process_sample_at: Option<(Instant, u64)>,
 }
 
 impl Collector {
@@ -534,11 +547,37 @@ impl Collector {
             system: System::new(),
             sequence: 0,
             cpu_baseline_refreshed_at: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            process_sample_at: None,
         }
     }
 
     fn prime_cpu_usage(&mut self, config: &CollectorConfig) {
         self.discover(config);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn verify_process_starts(&self) -> Option<VerifyProcessStarts> {
+        let (collected, sampled_at) = self.process_sample_at?;
+        if collected.elapsed() > Duration::from_secs(45) {
+            return None;
+        }
+        // Reuse discovery's process table. A host reading never initiates a process scan.
+        let starts = self
+            .system
+            .processes()
+            .values()
+            .filter(|process| {
+                let name = process.name().as_encoded_bytes();
+                name == b"bun" || name.starts_with(b"bun-")
+            })
+            .take(128)
+            .filter_map(|process| {
+                let pid = process.pid().as_u32();
+                Some((pid, verify_start_token(process)?))
+            })
+            .collect::<Vec<_>>();
+        (!starts.is_empty()).then_some(VerifyProcessStarts { sampled_at, starts })
     }
 
     fn discover(&mut self, config: &CollectorConfig) -> Discovery {
@@ -583,6 +622,10 @@ impl Collector {
             true,
             process_discovery_refresh_kind(),
         );
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            self.process_sample_at = Some((Instant::now(), unix_time_ms()));
+        }
         let rows = self
             .system
             .processes()
@@ -852,6 +895,54 @@ impl Collector {
             external_processes,
             processes,
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn verify_start_token(process: &sysinfo::Process) -> Option<String> {
+    let stat = std::fs::read(format!("/proc/{}/stat", process.pid().as_u32())).ok()?;
+    linux_start_token(&stat).map(str::to_owned)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_start_token(stat: &[u8]) -> Option<&str> {
+    let close = stat.iter().rposition(|&byte| byte == b')')?;
+    // Field 22, after the name that can itself contain a closing parenthesis.
+    let token = stat[close + 1..]
+        .split(|byte| byte.is_ascii_whitespace())
+        .filter(|field| !field.is_empty())
+        .nth(19)?;
+    if !token.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    std::str::from_utf8(token).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn verify_start_token(process: &sysinfo::Process) -> Option<String> {
+    mac_lstart(process.start_time())
+}
+
+#[cfg(target_os = "macos")]
+fn mac_lstart(start_seconds: u64) -> Option<String> {
+    if start_seconds == 0 {
+        return None;
+    }
+    let seconds = libc::time_t::try_from(start_seconds).ok()?;
+    let mut time = std::mem::MaybeUninit::uninit();
+    let mut formatted = [0u8; 32];
+    // localtime_r initializes `time` on success. strftime writes within `formatted`.
+    unsafe {
+        if libc::localtime_r(&seconds, time.as_mut_ptr()).is_null() {
+            return None;
+        }
+        let len = libc::strftime(
+            formatted.as_mut_ptr().cast(),
+            formatted.len(),
+            c"%a %b %e %T %Y".as_ptr(),
+            time.as_ptr(),
+        );
+        (len != 0).then(|| String::from_utf8_lossy(&formatted[..len]).into_owned())
     }
 }
 
@@ -1461,6 +1552,12 @@ fn main() -> io::Result<()> {
                                 event_type: "memoryPressure",
                                 request_id: &request_id,
                                 level,
+                                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                                verify_processes: if sample_host {
+                                    collector.verify_process_starts()
+                                } else {
+                                    None
+                                },
                                 #[cfg(target_os = "linux")]
                                 linux: sample_host.then(|| {
                                     host_resources::LinuxHostResources::read(
@@ -2003,6 +2100,41 @@ mod tests {
             Some(("a) b (c)".to_owned(), 4242))
         );
         assert_eq!(parse_proc_stat(b"77 (truncated"), None);
+    }
+
+    #[test]
+    fn reads_linux_verify_start_ticks_without_assuming_a_simple_process_name() {
+        let prefix = "77 (a) b (c)) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18";
+        assert_eq!(
+            linux_start_token(format!("{prefix} 7198 20").as_bytes()),
+            Some("7198")
+        );
+        assert_eq!(
+            linux_start_token(format!("{prefix} invalid").as_bytes()),
+            None
+        );
+        assert_eq!(linux_start_token(prefix.as_bytes()), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_verify_start_matches_factory_ps_format() {
+        let pid = Pid::from_u32(std::process::id());
+        let mut system = System::new();
+        system.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            process_discovery_refresh_kind(),
+        );
+        let output = std::process::Command::new("ps")
+            .args(["-o", "lstart=", "-p", &pid.as_u32().to_string()])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            verify_start_token(system.process(pid).unwrap()).as_deref(),
+            Some(String::from_utf8(output.stdout).unwrap().trim()),
+        );
     }
 
     #[cfg(target_os = "linux")]

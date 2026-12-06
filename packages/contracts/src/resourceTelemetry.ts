@@ -380,6 +380,12 @@ export const ResourceMonitorMemoryPressureEvent = Schema.Struct({
   requestId: TrimmedNonEmptyString,
   /** macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical. */
   level: Schema.NullOr(PositiveInt),
+  verifyProcesses: Schema.optionalKey(
+    Schema.Struct({
+      sampledAt: NonNegativeInt,
+      starts: Schema.Array(Schema.Tuple([PositiveInt, TrimmedNonEmptyString])),
+    }),
+  ),
   availableMemoryBytes: Schema.optionalKey(NonNegativeInt),
   linuxCpu: Schema.optionalKey(
     Schema.Struct({
