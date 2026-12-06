@@ -33,6 +33,7 @@ jobs:
       test_web: ${{ steps.detect.outputs.test_web }}
       test_server: ${{ steps.detect.outputs.test_server }}
       rust: ${{ steps.detect.outputs.rust }}
+      rust_crates: ${{ steps.detect.outputs.rust_crates }}
       release_smoke: ${{ steps.detect.outputs.release_smoke }}
       mobile_native: ${{ steps.detect.outputs.mobile_native }}
     steps:
@@ -593,15 +594,15 @@ jobs:
           toolchain: stable
           components: rustfmt
 
-      - name: Check Rust formatting
+      - name: Check formatting and test Rust crates
+        env:
+          RUST_CRATES: ${{ needs.changes.outputs.rust_crates || 'resource-monitor kde-snap-shot hyprland-snap-shot' }}
         run: |
-          for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
+          read -r -a crates <<< "$RUST_CRATES"
+          for crate in "${crates[@]}"; do
             cargo fmt --manifest-path "native/$crate/Cargo.toml" -- --check
           done
-
-      - name: Test Rust crates
-        run: |
-          for crate in resource-monitor kde-snap-shot hyprland-snap-shot; do
+          for crate in "${crates[@]}"; do
             cargo test --locked --manifest-path "native/$crate/Cargo.toml"
           done
 
