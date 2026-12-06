@@ -1457,7 +1457,7 @@ const layerMakeServer = Layer.unwrap(
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
-      HostStatusSnapshot.layer,
+      HostStatusSnapshot.layer.pipe(Layer.provide(ResourceMonitorBinary.layer)),
     );
 
     return layerServerApplication.pipe(

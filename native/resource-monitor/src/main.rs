@@ -1323,7 +1323,155 @@ fn write_history(
     Ok(())
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+type WorkloadCounter = (u32, String, f64);
+
+#[cfg(target_os = "linux")]
+fn workload_counters() -> io::Result<(Vec<WorkloadCounter>, Option<u64>)> {
+    let ticks_per_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    if ticks_per_second <= 0 {
+        return Err(io::Error::other("process clock tick rate is unavailable"));
+    }
+    let mut boot_time = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    let kernel_ticks = if unsafe {
+        libc::clock_gettime(libc::CLOCK_BOOTTIME, boot_time.as_mut_ptr())
+    } == 0
+    {
+        let boot_time = unsafe { boot_time.assume_init() };
+        Some((boot_time.tv_sec as f64 + boot_time.tv_nsec as f64 / 1e9) * ticks_per_second as f64)
+    } else {
+        None
+    };
+    let mut processes = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read(entry.path().join("stat")) else {
+            continue;
+        };
+        if let Some((started, ticks)) = workload_linux_stat(&stat) {
+            processes.push((
+                pid,
+                format!("tick {started}"),
+                ticks as f64 / ticks_per_second as f64,
+            ));
+        }
+    }
+    Ok((processes, kernel_ticks.map(|ticks| ticks.ceil() as u64)))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn workload_linux_stat(stat: &[u8]) -> Option<(&str, u64)> {
+    let end = stat.iter().rposition(|&byte| byte == b')')?;
+    let fields = std::str::from_utf8(&stat[end + 1..])
+        .ok()?
+        .split_ascii_whitespace();
+    let mut fields = fields.skip(11);
+    let user = fields.next()?.parse::<u64>().ok()?;
+    let system = fields.next()?.parse::<u64>().ok()?;
+    let started = fields.nth(6)?;
+    started.parse::<u64>().ok()?;
+    Some((started, user.checked_add(system)?))
+}
+
+#[cfg(target_os = "macos")]
+fn workload_counters() -> io::Result<(Vec<WorkloadCounter>, Option<u64>)> {
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        process_discovery_refresh_kind(),
+    );
+    let processes = system
+        .processes()
+        .values()
+        .filter_map(|process| {
+            let started = verify_start_token(process)?
+                .split_ascii_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            Some((
+                process.pid().as_u32(),
+                started,
+                process.accumulated_cpu_time() as f64 / 1000.0,
+            ))
+        })
+        .collect();
+    Ok((processes, None))
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn write_workload_counters(writer: impl Write) -> io::Result<()> {
+    fn cpu_micros() -> Option<u64> {
+        let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+        // getrusage initializes the struct on success.
+        if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        let usage = unsafe { usage.assume_init() };
+        let micros = |time: libc::timeval| time.tv_sec as u64 * 1_000_000 + time.tv_usec as u64;
+        Some(micros(usage.ru_utime) + micros(usage.ru_stime))
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Sample {
+        version: u8,
+        sampled_at: u64,
+        counters: Vec<WorkloadCounter>,
+        cpu_ms: Option<f64>,
+        kernel_ticks: Option<u64>,
+    }
+    let sampled_at = unix_time_ms();
+    let started_cpu = cpu_micros();
+    let (counters, kernel_ticks) = workload_counters()?;
+    if counters.is_empty() {
+        return Err(io::Error::other("no process counters available"));
+    }
+    serde_json::to_writer(
+        writer,
+        &Sample {
+            version: 1,
+            sampled_at,
+            counters,
+            kernel_ticks,
+            cpu_ms: cpu_micros()
+                .zip(started_cpu)
+                .map(|(end, start)| end.saturating_sub(start) as f64 / 1000.0),
+        },
+    )
+    .map_err(io::Error::other)
+}
+
+#[cfg(test)]
+#[test]
+fn workload_counters_read_kernel_ticks_despite_punctuation_in_the_command() {
+    let mut fields = vec!["S"; 20];
+    fields[11] = "30";
+    fields[12] = "12";
+    fields[19] = "1234";
+    let stat = format!("42 (name) with spaces) {}", fields.join(" "));
+    let mut bytes = stat.into_bytes();
+    bytes[4] = 0xff;
+    assert_eq!(workload_linux_stat(&bytes), Some(("1234", 42)));
+    assert_eq!(workload_linux_stat(b"42 (short) S"), None);
+}
+
 fn main() -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--host-workload-counters")
+    {
+        return write_workload_counters(io::stdout().lock());
+    }
+
     let mut writer = BufWriter::new(io::stdout().lock());
     write_event(
         &mut writer,

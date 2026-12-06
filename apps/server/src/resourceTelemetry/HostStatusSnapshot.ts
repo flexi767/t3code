@@ -18,6 +18,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as HostResources from "./HostResources.ts";
+import * as HostWorkloadSocket from "./HostWorkloadSocket.ts";
 
 const TIME_ZONE = "Europe/Sofia";
 const REPORT_INTERVAL = "60 seconds";
@@ -298,6 +299,11 @@ export const layer = Layer.effectDiscard(
       });
     });
 
+    yield* HostWorkloadSocket.publish(config.stateDir, writeSnapshot).pipe(
+      Effect.scoped,
+      Effect.ignore,
+      Effect.forkScoped,
+    );
     yield* publishPressure().pipe(
       Effect.ignore,
       Effect.repeat(Schedule.spaced(HostResources.HOST_SAMPLE_INTERVAL)),
