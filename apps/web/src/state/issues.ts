@@ -2,13 +2,19 @@ import {
   createIssueEnvironmentAtoms,
   createMergedIssueCandidatesAtoms,
   createMergedIssueListAtoms,
+  linkedStateInput,
   type IssueCandidatesTarget,
   type IssueListTarget,
   type MergedIssueList,
 } from "@t3tools/client-runtime/state/issues";
 import { useAtomValue } from "@effect/atom-react";
 import { selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueState, ThreadIssueLink } from "@t3tools/contracts";
+import {
+  summarizeIssueStates,
+  type EnvironmentId,
+  type IssueState,
+  type ThreadIssueLink,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
@@ -51,36 +57,34 @@ export function useSidebarLinkedIssueState(
   environmentId: EnvironmentId,
   links: ReadonlyArray<ThreadIssueLink> | undefined,
 ) {
-  const issuesSupported = useAtomValue(
-    environmentPresentations.serverConfigsAtom,
-    (configs) =>
-      Boolean(links?.length) &&
-      configs.get(environmentId)?.environment.capabilities.issues === true,
-  );
+  const source = useAtomValue(environmentPresentations.serverConfigsAtom, (configs) => {
+    const capabilities = configs.get(environmentId)?.environment.capabilities;
+    if (!links?.length || capabilities?.issues !== true) return null;
+    return capabilities.issueLinkedState === true ? "linked-state" : "details";
+  });
   const aggregate =
-    links?.length && issuesSupported
-      ? Atom.make((get): IssueState | null => {
-          const states = links.map(
-            (link) =>
-              selectEnvironmentQueryData(
-                get(
-                  issueEnvironment.detail(
-                    { environmentId, input: linkedIssueRef(link) },
-                    "sidebar",
-                  ),
-                ),
-              )?.state,
+    !links?.length || source === null
+      ? emptySidebarIssueState
+      : source === "linked-state"
+        ? Atom.map(
+            issueEnvironment.linkedState({ environmentId, input: linkedStateInput(links) }),
+            (result) => selectEnvironmentQueryData(result)?.state ?? null,
+          )
+        : Atom.make((get) =>
+            summarizeIssueStates(
+              links.map(
+                (link) =>
+                  selectEnvironmentQueryData(
+                    get(
+                      issueEnvironment.detail(
+                        { environmentId, input: linkedIssueRef(link) },
+                        "sidebar",
+                      ),
+                    ),
+                  )?.state,
+              ),
+            ),
           );
-          const open = states.find((state) => state?.category === "open");
-          if (open !== undefined) return open;
-          if (states.includes(undefined)) return null;
-          return (
-            states.find((state) => state?.closeReason && state.closeReason !== "completed") ??
-            states[0] ??
-            null
-          );
-        })
-      : emptySidebarIssueState;
   return useAtomValue(aggregate);
 }
 

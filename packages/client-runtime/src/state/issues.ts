@@ -8,11 +8,13 @@ import {
   type IssueCommentsPage,
   type IssueDetail,
   type IssueLabelCandidate,
+  type IssueLinkedStateInput,
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
   type IssueRef,
   type IssueScopeRef,
+  type ThreadIssueLink,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -231,6 +233,18 @@ export function createIssueCommentPager<E>(
   };
 }
 
+/** A thread's links as `linkedState` asks for them, in the order their scopes first appear. */
+export function linkedStateInput(links: ReadonlyArray<ThreadIssueLink>): IssueLinkedStateInput {
+  const scopes = new Map<string, IssueScopeRef & { readonly keys: string[] }>();
+  for (const { projectId, tracker, host, scope, key } of links) {
+    const id = JSON.stringify([projectId, tracker, host, scope]);
+    const group = scopes.get(id);
+    if (group === undefined) scopes.set(id, { projectId, tracker, host, scope, keys: [key] });
+    else group.keys.push(key);
+  }
+  return { scopes: [...scopes.values()] };
+}
+
 type IssueListRefreshMode = "manual" | "background";
 
 /**
@@ -276,6 +290,21 @@ export function createIssueEnvironmentAtoms<R, E>(
       ),
     );
   });
+  // How often each issue was read or moved here, so rows that summarize it know to ask again.
+  const issueReads = Atom.make<ReadonlyMap<string, number>>(new Map()).pipe(Atom.keepAlive);
+  const issueReadKey = (
+    environmentId: EnvironmentId,
+    { tracker, scope, key }: Pick<IssueRef, "tracker" | "scope" | "key">,
+  ) => JSON.stringify([environmentId, tracker, scope.toLowerCase(), key]);
+  const refreshLinkedStates = (
+    { environmentId, input }: { readonly environmentId: EnvironmentId; readonly input: IssueRef },
+    registry: AtomRegistry.AtomRegistry,
+  ) =>
+    Effect.sync(() => {
+      const key = issueReadKey(environmentId, input);
+      const reads = registry.get(issueReads);
+      registry.set(issueReads, new Map(reads).set(key, (reads.get(key) ?? 0) + 1));
+    });
   type DetailRequest = ReturnType<typeof request<typeof WS_METHODS.issuesDetail>>;
   const detail = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:issues:detail",
@@ -294,6 +323,11 @@ export function createIssueEnvironmentAtoms<R, E>(
         request(WS_METHODS.issuesDetail, refresh ? { ...input, refresh } : input),
       );
     }),
+    onAnswer: (
+      target: { readonly environmentId: EnvironmentId; readonly input: IssueRef },
+      _detail: IssueDetail,
+      registry,
+    ) => refreshLinkedStates(target, registry),
   });
   const detailRef = ({ projectId, tracker, host, scope, key }: IssueRef): IssueRef => ({
     projectId,
@@ -339,6 +373,20 @@ export function createIssueEnvironmentAtoms<R, E>(
       tag: WS_METHODS.issuesLinkedThreads,
       staleTimeMs: 0,
       refreshTrigger: ({ environmentId }) => linkedThreadSignals(environmentId),
+    }),
+    /** One state for all of a thread's issues; only for servers with `issueLinkedState`. */
+    linkedState: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:issues:linked-state",
+      tag: WS_METHODS.issuesLinkedState,
+      refreshTrigger: ({ environmentId, input }) => {
+        const keys = input.scopes.flatMap((scope) =>
+          scope.keys.map((key) => issueReadKey(environmentId, { ...scope, key })),
+        );
+        return Atom.make((get) => {
+          const reads = get(issueReads);
+          return keys.reduce((total, key) => total + (reads.get(key) ?? 0), 0);
+        });
+      },
     }),
     list,
     refreshList(
@@ -414,7 +462,8 @@ export function createIssueEnvironmentAtoms<R, E>(
       tag: WS_METHODS.issuesSetState,
       scheduler: commandScheduler,
       concurrency: serialPerEnvironment,
-      onSuccess: refreshDetail,
+      onSuccess: (target, registry) =>
+        refreshDetail(target, registry).pipe(Effect.andThen(refreshLinkedStates(target, registry))),
     }),
     react: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issues:react",

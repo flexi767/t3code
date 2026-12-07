@@ -4,6 +4,7 @@ import { vi } from "vite-plus/test";
 import {
   EnvironmentId,
   AuthSourceControlWriteScope,
+  type IssueLinkedStateInput,
   IssueTrackerKind,
   ProjectId,
   PullRequestOperationError,
@@ -44,7 +45,7 @@ import * as ConnectionProfileStore from "../connection/profileStore.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { createIssueEnvironmentAtoms } from "./issues.ts";
+import { createIssueEnvironmentAtoms, linkedStateInput } from "./issues.ts";
 import {
   advanceScopedPullRequestRefreshState,
   appendPullRequestRefreshLog,
@@ -3222,6 +3223,82 @@ it.effect(
         expect(originReads).toBe(2);
       }),
     ),
+);
+
+it.effect("asks for a thread's issue state again once one of its issues is read or moved", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const asked = yield* Queue.unbounded<ReadonlyArray<ReadonlyArray<string>>>();
+      const client = {
+        [WS_METHODS.issuesLinkedState]: (input: IssueLinkedStateInput) =>
+          Effect.sync(() => {
+            Queue.offerUnsafe(
+              asked,
+              input.scopes.map(({ keys }) => keys),
+            );
+            return { state: null };
+          }),
+        [WS_METHODS.issuesDetail]: () => Effect.succeed({}),
+        [WS_METHODS.issuesSetState]: () => Effect.void,
+      } as unknown as WsRpcProtocolClient;
+      const { runtime, registry } = yield* makeTestRuntime(client);
+      const issues = createIssueEnvironmentAtoms(runtime);
+      const link = (scope: string, key: string) => ({
+        projectId: ProjectId.make("project-1"),
+        tracker: IssueTrackerKind.make("github"),
+        host: "github.com",
+        scope,
+        key,
+        url: `https://github.com/${scope}/issues/${key}`,
+        source: "agent" as const,
+        linkedAt: "2026-10-01T00:00:00.000Z",
+        displayKey: `#${key}`,
+        title: key,
+      });
+      const environmentId = TARGET.environmentId;
+      const row = issues.linkedState({
+        environmentId,
+        input: linkedStateInput([
+          link("acme/web", "1"),
+          link("acme/api", "1"),
+          link("acme/web", "2"),
+        ]),
+      });
+      const keys = [["1", "2"], ["1"]];
+      const unmount = registry.mount(row);
+      expect(yield* Queue.take(asked)).toEqual(keys);
+
+      const reference = (key: string) => {
+        const { projectId, tracker, scope } = link("acme/web", key);
+        return { projectId, tracker, scope, key };
+      };
+      const open = (key: string) =>
+        registry.mount(issues.detail({ environmentId, input: reference(key) }));
+      const closeDetail = open("2");
+      expect(yield* Queue.take(asked)).toEqual(keys);
+      closeDetail();
+
+      yield* issues.setState.run(registry, {
+        environmentId,
+        input: { ...reference("1"), state: "Completed" },
+      });
+      expect(yield* Queue.take(asked)).toEqual(keys);
+
+      // An issue the thread does not link leaves the row alone; one that moves while the row is
+      // scrolled out is asked about when it returns.
+      const closeOther = open("3");
+      unmount();
+      yield* issues.setState.run(registry, {
+        environmentId,
+        input: { ...reference("1"), state: "Open" },
+      });
+      expect(yield* Queue.size(asked)).toBe(0);
+      const unmountAgain = registry.mount(row);
+      expect(yield* Queue.take(asked)).toEqual(keys);
+      unmountAgain();
+      closeOther();
+    }),
+  ),
 );
 
 it.effect(

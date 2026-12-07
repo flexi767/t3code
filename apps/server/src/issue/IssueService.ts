@@ -2,6 +2,7 @@
 // References outside the project's own repositories (upstream and fork) may be read on the host,
 // but every write must pass through requireWritable.
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -26,6 +27,8 @@ import {
   type IssueDetail,
   type IssueDetailInput,
   type IssueError,
+  type IssueLinkedStateInput,
+  type IssueLinkedStateResult,
   type IssueListEntry,
   type IssueListInput,
   type IssueListProjectError,
@@ -34,10 +37,12 @@ import {
   type IssueRef,
   type IssueScopeRef,
   type IssueSetStateInput,
+  type IssueState,
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
   issueTrackerBindingScopes,
+  summarizeIssueStates,
   type IssueUpdateInput,
   type OrchestrationProjectShell,
   type ProjectId,
@@ -66,17 +71,29 @@ const SCOPE_CONCURRENCY = 4;
 // Every client polls linked issues; one shared read per window keeps them off the tracker's quota.
 const DETAIL_CACHE_TTL = Duration.seconds(30);
 const DETAIL_CACHE_CAPACITY = 512;
+// A sidebar row asks for every issue its thread links, hundreds on a long-running one.
+const STATE_CACHE_TTL = Duration.minutes(10);
+const STATE_CACHE_CAPACITY = 10_000;
+/** How long a failed state read is kept when the tracker does not say when to try again. */
+const STATE_RETRY_DELAY = Duration.seconds(30);
+
+/** `error` is set when the read failed and no earlier state can stand in for it. */
+interface StateReading {
+  readonly state: IssueState | null;
+  readonly error: IssueError | null;
+  readonly keepFor: Duration.Duration;
+}
 
 /** Equal by `key` alone, so the cache can run the read it carries on a miss. */
-class DetailRead implements Equal.Equal {
+class CachedRead<A, E = never> implements Equal.Equal {
   readonly key: string;
-  readonly lookup: Effect.Effect<TrackerIssueDetail, IssueError>;
-  constructor(key: string, lookup: Effect.Effect<TrackerIssueDetail, IssueError>) {
+  readonly lookup: Effect.Effect<A, E>;
+  constructor(key: string, lookup: Effect.Effect<A, E>) {
     this.key = key;
     this.lookup = lookup;
   }
   [Equal.symbol](that: unknown): boolean {
-    return that instanceof DetailRead && that.key === this.key;
+    return that instanceof CachedRead && that.key === this.key;
   }
   [Hash.symbol](): number {
     return Hash.string(this.key);
@@ -198,6 +215,10 @@ export class IssueService extends Context.Service<
   {
     readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
+    /** One state for all the issues a thread links, kept far longer than a detail. */
+    readonly linkedState: (
+      input: IssueLinkedStateInput,
+    ) => Effect.Effect<IssueLinkedStateResult, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
       input: IssueCommentsPageInput,
@@ -244,13 +265,75 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const bindings = yield* IssueTrackerBindings.IssueTrackerBindingsRepository;
-  const details = yield* Cache.makeWith((read: DetailRead) => read.lookup, {
-    capacity: DETAIL_CACHE_CAPACITY,
-    timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
+  const details = yield* Cache.makeWith(
+    (read: CachedRead<TrackerIssueDetail, IssueError>) => read.lookup,
+    {
+      capacity: DETAIL_CACHE_CAPACITY,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? DETAIL_CACHE_TTL : Duration.zero),
+    },
+  );
+  const states = yield* Cache.makeWith((read: CachedRead<StateReading>) => read.lookup, {
+    capacity: STATE_CACHE_CAPACITY,
+    timeToLive: (exit) => (Exit.isSuccess(exit) ? exit.value.keepFor : Duration.zero),
+  });
+  // Outlives `states`, so a row keeps its last answer while the tracker refuses new reads.
+  const lastStates = yield* Cache.make<string, IssueState>({
+    capacity: STATE_CACHE_CAPACITY,
+    lookup: () => Effect.never,
   });
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
-    Cache.invalidate(details, new DetailRead(detailCacheKey(project, key), Effect.never));
+    Cache.invalidate(details, new CachedRead(detailCacheKey(project, key), Effect.never));
+
+  const readState = Effect.fnUntraced(function* (project: SupportedProject, key: string) {
+    const target = {
+      cwd: project.project.workspaceRoot,
+      host: project.host,
+      scope: project.scope,
+      key,
+    };
+    const cacheKey = detailCacheKey(project, key);
+    const read = yield* (
+      project.api.getIssueState?.(target) ??
+      project.api.getIssue(target).pipe(Effect.map(({ state }) => state))
+    ).pipe(Effect.result);
+    if (read._tag === "Success") {
+      yield* Cache.set(lastStates, cacheKey, read.success);
+      return { state: read.success, error: null, keepFor: STATE_CACHE_TTL };
+    }
+    if (read.failure.reason === "not-found") {
+      yield* Cache.invalidate(lastStates, cacheKey);
+      return { state: null, error: null, keepFor: STATE_CACHE_TTL };
+    }
+    const wait = (read.failure.retryAt ?? 0) - (yield* Clock.currentTimeMillis);
+    const last = Option.getOrNull(yield* Cache.getOption(lastStates, cacheKey));
+    return {
+      state: last,
+      error: last === null ? toIssueError("linkedState")(read.failure) : null,
+      keepFor: wait > 0 ? Duration.millis(wait) : STATE_RETRY_DELAY,
+    };
+  });
+  const cachedState = (project: SupportedProject, key: string) =>
+    Cache.get(states, new CachedRead(detailCacheKey(project, key), readState(project, key)));
+  /** A detail is newer than any kept state, so opening or refreshing an issue updates its rows. */
+  const keepState = (project: ProjectTrackerBinding, key: string, state: IssueState) => {
+    const cacheKey = detailCacheKey(project, key);
+    return Cache.set(lastStates, cacheKey, state).pipe(
+      Effect.andThen(
+        Cache.set(states, new CachedRead<StateReading>(cacheKey, Effect.never), {
+          state,
+          error: null,
+          keepFor: STATE_CACHE_TTL,
+        }),
+      ),
+    );
+  };
+  const forgetState = (project: ProjectTrackerBinding, key: string) => {
+    const cacheKey = detailCacheKey(project, key);
+    return Cache.invalidate(lastStates, cacheKey).pipe(
+      Effect.andThen(Cache.invalidate(states, new CachedRead(cacheKey, Effect.never))),
+    );
+  };
 
   const resolveStandaloneBindings = (
     binding: IssueTrackerProjectBinding | undefined,
@@ -645,7 +728,7 @@ const make = Effect.gen(function* () {
       Effect.flatMap((project) =>
         Cache.get(
           details,
-          new DetailRead(
+          new CachedRead(
             detailCacheKey(project, input.key),
             project.api
               .getIssue({
@@ -654,11 +737,36 @@ const make = Effect.gen(function* () {
                 scope: project.scope,
                 key: input.key,
               })
-              .pipe(Effect.mapError(toIssueError("detail"))),
+              .pipe(
+                Effect.tap(({ state }) => keepState(project, input.key, state)),
+                Effect.mapError(toIssueError("detail")),
+              ),
           ),
         ).pipe(Effect.map((issue) => toDetail(project, issue))),
       ),
     );
+
+  const linkedState: IssueService["Service"]["linkedState"] = Effect.fnUntraced(function* (input) {
+    const readings = (yield* Effect.forEach(
+      input.scopes,
+      (scope) =>
+        requireProject(scope).pipe(
+          Effect.flatMap((project) =>
+            Effect.forEach(scope.keys, (key) => cachedState(project, key), {
+              // A tracker that batches needs every read at once; one that does not is read gently.
+              concurrency: project.api.getIssueState ? "unbounded" : SCOPE_CONCURRENCY,
+            }),
+          ),
+          Effect.catch((error) => Effect.succeed([{ state: null, error }])),
+        ),
+      { concurrency: "unbounded" },
+    )).flat();
+    const state = summarizeIssueStates(readings.map((reading) => reading.state));
+    const failed = readings.find((reading) => reading.error !== null);
+    // Failing, rather than answering null, leaves a client the state it already shows.
+    if (state === null && failed?.error) return yield* failed.error;
+    return { state };
+  });
 
   const linkMetadata: IssueService["Service"]["linkMetadata"] = (input) =>
     requireProject(input).pipe(
@@ -821,7 +929,14 @@ const make = Effect.gen(function* () {
           })
           .pipe(
             Effect.mapError(toIssueError("setState")),
-            Effect.ensuring(invalidateDetail(project, input.key)),
+            Effect.ensuring(
+              Effect.all([invalidateDetail(project, input.key), forgetState(project, input.key)]),
+            ),
+            // Started here, where the reserved quota applies, so rows show the change even while
+            // background reads are paused. A row that asks meanwhile joins this read.
+            Effect.tap(() =>
+              cachedState(project, input.key).pipe(Effect.forkDetach({ startImmediately: true })),
+            ),
           );
       }),
     );
@@ -1036,6 +1151,7 @@ const make = Effect.gen(function* () {
   return IssueService.of({
     list,
     detail: traced("detail", detail),
+    linkedState: traced("linkedState", linkedState),
     linkMetadata: traced("linkMetadata", linkMetadata),
     comments: traced("comments", comments),
     templates: traced("templates", templates),

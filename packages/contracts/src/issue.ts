@@ -588,6 +588,32 @@ export function threadIssueKeysEqual(left: ThreadIssueKey, right: ThreadIssueKey
   return threadIssueKeyOf(left) === threadIssueKeyOf(right);
 }
 
+/** Every issue linked to one thread, grouped so a thread with hundreds of links stays small. */
+export const IssueLinkedStateInput = Schema.Struct({
+  scopes: Schema.Array(
+    Schema.Struct({ ...IssueScopeRef.fields, keys: Schema.Array(TrimmedNonEmptyString) }),
+  ),
+});
+export type IssueLinkedStateInput = typeof IssueLinkedStateInput.Type;
+
+/** The one state that stands for all of them; null while a state it depends on is unknown. */
+export const IssueLinkedStateResult = Schema.Struct({ state: Schema.NullOr(IssueState) });
+export type IssueLinkedStateResult = typeof IssueLinkedStateResult.Type;
+
+/** Open wins, then a closed reason other than completed. */
+export function summarizeIssueStates(
+  states: ReadonlyArray<IssueState | null | undefined>,
+): IssueState | null {
+  const open = states.find((state) => state?.category === "open");
+  if (open) return open;
+  if (states.some((state) => state == null)) return null;
+  return (
+    states.find((state) => state?.closeReason && state.closeReason !== "completed") ??
+    states[0] ??
+    null
+  );
+}
+
 /** The threads an issue is linked to, most recently active first. */
 export const IssueLinkedThreadsResult = Schema.Struct({
   threads: Schema.Array(

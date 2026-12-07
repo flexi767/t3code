@@ -104,7 +104,7 @@ export function planningStatusesOf(
 }
 
 /** GitHub uses uppercase close reasons; an open issue has `""` or `REOPENED`. */
-function toIssueState(
+export function toIssueState(
   state: string | null | undefined,
   stateReason: string | null | undefined,
   status: Issues.PlanningStatusFields | null | undefined,
