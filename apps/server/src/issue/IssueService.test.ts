@@ -1,10 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as TestClock from "effect/testing/TestClock";
 import {
   IssueTrackerAccountId,
   IssueTrackerKind,
+  type IssueState,
   type IssueTrackerProjectBinding,
   SourceControlProviderKind,
   type OrchestrationProjectShell,
@@ -362,6 +365,113 @@ describe("IssueService", () => {
       yield* service.detail({ ...ref, refresh: true });
       yield* service.detail(ref);
       expect(reads).toBe(4);
+    }),
+  );
+
+  it.effect("keeps a thread's linked issue states for ten minutes, changes and pauses aside", () =>
+    Effect.gen(function* () {
+      const open = { category: "open", name: "Open" } as const;
+      const completed = { category: "closed", name: "Done", closeReason: "completed" } as const;
+      const dropped = { category: "closed", name: "Dropped", closeReason: "not-planned" } as const;
+      const live = new Map<string, IssueState>([["650", open]]);
+      const stateOf = (key: string) => live.get(key) ?? completed;
+      let pausedUntil = 0;
+      const asked: string[] = [];
+      const service = yield* makeService({
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [
+          fakeTracker({
+            getIssue: (input) => Effect.succeed({ ...issue(input.key), state: stateOf(input.key) }),
+            getIssueState: Effect.fnUntraced(function* (input) {
+              asked.push(input.key);
+              if (input.key === "404" || pausedUntil > (yield* Clock.currentTimeMillis)) {
+                return yield* new IssueTrackerError({
+                  tracker: GITHUB,
+                  operation: "getIssueState",
+                  detail: "",
+                  ...(input.key === "404"
+                    ? { reason: "not-found" }
+                    : { reason: "rate-limited", retryAt: pausedUntil }),
+                });
+              }
+              return stateOf(input.key);
+            }),
+            setState: (input) => Effect.sync(() => void live.set(input.key, dropped)),
+          }),
+        ],
+      });
+      const scope = { projectId: "web" as ProjectId, tracker: GITHUB, scope: "acme/web" };
+      const row = {
+        scopes: [{ ...scope, keys: Array.from({ length: 650 }, (_, i) => String(i + 1)) }],
+      };
+      row.scopes[0]!.keys.splice(403, 1);
+      const reads = (effect: ReturnType<typeof service.linkedState>) =>
+        Effect.suspend(() => {
+          asked.length = 0;
+          return effect.pipe(Effect.map(({ state }) => ({ state, asked: asked.length })));
+        });
+
+      expect(yield* reads(service.linkedState(row))).toEqual({ state: open, asked: 649 });
+      yield* TestClock.adjust("9 minutes");
+      expect(yield* reads(service.linkedState(row))).toEqual({ state: open, asked: 0 });
+
+      // A change made here shows at once, and costs one read.
+      const change = service.setState({ ...scope, key: "650", state: "Dropped" });
+      expect(yield* reads(change.pipe(Effect.andThen(service.linkedState(row))))).toEqual({
+        state: dropped,
+        asked: 1,
+      });
+
+      // So does one made on the tracker, once the issue itself is refreshed.
+      live.set("1", open);
+      yield* service.detail({ ...scope, key: "1", refresh: true });
+      expect(yield* reads(service.linkedState(row))).toEqual({ state: open, asked: 0 });
+
+      // A pause keeps the last known state, and nothing is asked again until it ends.
+      yield* TestClock.adjust("10 minutes");
+      pausedUntil = (yield* Clock.currentTimeMillis) + 40 * 60_000;
+      live.set("1", completed);
+      expect((yield* service.linkedState(row)).state).toEqual(open);
+      yield* TestClock.adjust("39 minutes");
+      expect(yield* reads(service.linkedState(row))).toEqual({ state: open, asked: 0 });
+      // With nothing known it fails, so a client keeps what it shows.
+      const unknown = { scopes: [{ ...scope, keys: ["900"] }] };
+      expect(yield* Effect.flip(service.linkedState(unknown))).toMatchObject({
+        reason: "rate-limited",
+      });
+      yield* TestClock.adjust("1 minute");
+      expect(yield* reads(service.linkedState(row))).toEqual({ state: dropped, asked: 649 });
+
+      // A missing issue leaves the state unknown unless another is open, and is not asked again.
+      const missing = { scopes: [{ ...scope, keys: ["404", "2"] }] };
+      expect((yield* service.linkedState(missing)).state).toBeNull();
+      expect(yield* reads(service.linkedState(missing))).toEqual({ state: null, asked: 0 });
+    }),
+  );
+
+  it.effect("reads whole issues, kept as long, from a tracker without a state read", () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      const service = yield* makeService({
+        projects: [project({ id: "web", repository: "acme/web" })],
+        trackers: [
+          fakeTracker({ getIssue: ({ key }) => Effect.sync(() => (reads++, issue(key))) }),
+        ],
+      });
+      const row = {
+        scopes: [
+          {
+            projectId: "web" as ProjectId,
+            tracker: GITHUB,
+            scope: "acme/web",
+            keys: ["1", "2", "3", "4", "5", "6"],
+          },
+        ],
+      };
+      expect((yield* service.linkedState(row)).state?.category).toBe("open");
+      yield* TestClock.adjust("9 minutes");
+      yield* service.linkedState(row);
+      expect(reads).toBe(6);
     }),
   );
 

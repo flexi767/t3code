@@ -285,6 +285,16 @@ query IssueLinkMetadata($owner: String!, $name: String!, $number: Int!) {
   }
 }
 
+# `GraphQLResolver.aliased` repeats this and `IssueStateWithStatus` under an alias per issue.
+query IssueStateOnly($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      state
+      stateReason
+    }
+  }
+}
+
 query IssueNodeId($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
@@ -494,6 +504,18 @@ query IssueDetailWithStatus($owner: String!, $name: String!, $number: Int!) {
     issue(number: $number) {
       ...IssueDetailFields
       viewerCanSetStatus
+      status {
+        ...PlanningStatusFields
+      }
+    }
+  }
+}
+
+query IssueStateWithStatus($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    issue(number: $number) {
+      state
+      stateReason
       status {
         ...PlanningStatusFields
       }

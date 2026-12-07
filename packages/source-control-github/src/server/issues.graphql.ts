@@ -753,6 +753,50 @@ export declare namespace IssueLinkMetadata {
 }
 
 /** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
+export const IssueStateOnlyRepositoryIssueIssue = Schema.Struct({
+  /** Identifies the state of the issue. */
+  state: GraphQL.enumLiterals(Shared.IssueState.literals),
+  /** Identifies the reason for the issue state. */
+  stateReason: Schema.NullOr(GraphQL.enumLiterals(Shared.IssueStateReason.literals))
+})
+export interface IssueStateOnlyRepositoryIssueIssue extends Schema.Struct.Type<typeof IssueStateOnlyRepositoryIssueIssue.fields> {}
+
+/** A repository contains the content for a project. */
+export const IssueStateOnlyRepositoryRepository = Schema.Struct({
+  /** Returns a single issue from the current repository by number. */
+  issue: Schema.NullOr(IssueStateOnlyRepositoryIssueIssue)
+})
+export interface IssueStateOnlyRepositoryRepository extends Schema.Struct.Type<typeof IssueStateOnlyRepositoryRepository.fields> {}
+
+/** `query IssueStateOnly` */
+export const IssueStateOnly = GraphQL.query("IssueStateOnly", {
+  document: {
+    variables: [
+      { name: "owner", body: "String!" },
+      { name: "name", body: "String!" },
+      { name: "number", body: "Int!" }
+    ],
+    selections: [
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){state stateReason}}"] }
+    ],
+    fragments: []
+  },
+  variables: {
+    owner: Schema.String,
+    name: Schema.String,
+    number: Shared.Int
+  },
+  result: Schema.Struct({
+    /** Lookup a given repository by the owner and repository name. */
+    repository: Schema.NullOr(IssueStateOnlyRepositoryRepository)
+  })
+})
+export declare namespace IssueStateOnly {
+  export type Variables = typeof IssueStateOnly.variables.Type
+  export type Result = typeof IssueStateOnly.result.Type
+}
+
+/** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
 export const IssueNodeIdRepositoryIssueIssue = Schema.Struct({
   /** The Node ID of the Issue object */
   id: Shared.ID,
@@ -1266,6 +1310,58 @@ export declare namespace IssueDetailWithStatus {
 }
 
 /** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
+export const IssueStateWithStatusRepositoryIssueIssue = Schema.Struct({
+  /** Identifies the state of the issue. */
+  state: GraphQL.enumLiterals(Shared.IssueState.literals),
+  /** Identifies the reason for the issue state. */
+  stateReason: Schema.NullOr(GraphQL.enumLiterals(Shared.IssueStateReason.literals)),
+  /**
+   * The status of this issue, or null when it has none or issue statuses aren't
+   * available in the repository. Issue statuses are in preview and only available
+   * to accounts enrolled in the preview.
+   */
+  status: Schema.NullOr(PlanningStatusFields)
+})
+export interface IssueStateWithStatusRepositoryIssueIssue extends Schema.Struct.Type<typeof IssueStateWithStatusRepositoryIssueIssue.fields> {}
+
+/** A repository contains the content for a project. */
+export const IssueStateWithStatusRepositoryRepository = Schema.Struct({
+  /** Returns a single issue from the current repository by number. */
+  issue: Schema.NullOr(IssueStateWithStatusRepositoryIssueIssue)
+})
+export interface IssueStateWithStatusRepositoryRepository extends Schema.Struct.Type<typeof IssueStateWithStatusRepositoryRepository.fields> {}
+
+/** `query IssueStateWithStatus` */
+export const IssueStateWithStatus = GraphQL.query("IssueStateWithStatus", {
+  document: {
+    variables: [
+      { name: "owner", body: "String!" },
+      { name: "name", body: "String!" },
+      { name: "number", body: "Int!" }
+    ],
+    selections: [
+      { name: "repository", body: ["(owner:$", "owner", " name:$", "name", "){issue(number:$", "number", "){state stateReason status{...PlanningStatusFields}}}"] }
+    ],
+    fragments: [
+      { name: "PlanningStatusFields", body: ["on PlanningStatus{id name category{key state stateReason}}"] }
+    ]
+  },
+  variables: {
+    owner: Schema.String,
+    name: Schema.String,
+    number: Shared.Int
+  },
+  result: Schema.Struct({
+    /** Lookup a given repository by the owner and repository name. */
+    repository: Schema.NullOr(IssueStateWithStatusRepositoryRepository)
+  })
+})
+export declare namespace IssueStateWithStatus {
+  export type Variables = typeof IssueStateWithStatus.variables.Type
+  export type Result = typeof IssueStateWithStatus.result.Type
+}
+
+/** An Issue is a place to discuss ideas, enhancements, tasks, and bugs for a project. */
 export const IssueStatusesRepositoryIssueIssue = Schema.Struct({
   /**
    * Whether the viewer can set this issue's status. Issue statuses are in preview
@@ -1362,4 +1458,4 @@ export declare namespace SetIssueStatus {
 }
 
 /** Every operation in issues.graphql. */
-export const IssuesGraphQLGroup = GraphQLGroup.make(IssueSearch, IssueDetail, IssueComments, IssueLinkMetadata, IssueNodeId, IssueCommentScope, IssueCandidates, IssueTemplates, IssueViewer, IssueCollections, IssueSearchWithStatus, IssueDetailWithStatus, IssueStatuses, SetIssueStatus)
+export const IssuesGraphQLGroup = GraphQLGroup.make(IssueSearch, IssueDetail, IssueComments, IssueLinkMetadata, IssueStateOnly, IssueNodeId, IssueCommentScope, IssueCandidates, IssueTemplates, IssueViewer, IssueCollections, IssueSearchWithStatus, IssueDetailWithStatus, IssueStateWithStatus, IssueStatuses, SetIssueStatus)

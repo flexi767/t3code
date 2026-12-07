@@ -1,7 +1,8 @@
 import * as Effect from "effect/Effect";
+import * as RequestResolver from "effect/RequestResolver";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import { GraphQLClient, GraphQLClientError, GraphQLGroup } from "effect/graphql";
+import { GraphQLClient, GraphQLClientError, GraphQLGroup, GraphQLResolver } from "effect/graphql";
 import {
   IssueTrackerKind,
   type IssueCapabilities,
@@ -33,6 +34,7 @@ import {
   toIssueComments,
   toIssueDetail,
   toIssueSearch,
+  toIssueState,
 } from "./gitHubIssueJson.ts";
 
 const KIND = IssueTrackerKind.make("github");
@@ -61,6 +63,11 @@ const statusesRefused = (error: IssueTrackerError) =>
   (error.cause.githubErrors ?? []).some((message) =>
     /planningStatus|viewerCanSetStatus|\bstatus\b/i.test(message),
   );
+
+// A state is two scalars and a status, so far more fit in a request than pull request stats do.
+const STATES_PER_REQUEST = 150;
+// Cache checks stagger reads across scheduler ticks; allow time to batch.
+const STATE_BATCH_WINDOW = "10 millis";
 
 const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9_.-]+$/;
 
@@ -224,6 +231,13 @@ export const make = Effect.gen(function* () {
     );
   });
 
+  const stateResolver = GraphQLResolver.aliased(client.IssueStateOnly, {
+    batchKey: GitHubGraphQlClient.batchKey,
+  }).pipe(RequestResolver.setDelay(STATE_BATCH_WINDOW), RequestResolver.batchN(STATES_PER_REQUEST));
+  const stateWithStatusResolver = GraphQLResolver.aliased(client.IssueStateWithStatus, {
+    batchKey: GitHubGraphQlClient.batchKey,
+  }).pipe(RequestResolver.setDelay(STATE_BATCH_WINDOW), RequestResolver.batchN(STATES_PER_REQUEST));
+
   // As sets: GitHub applies a name asked for twice once.
   const sameNames = (wanted: ReadonlyArray<string>, applied: ReadonlyArray<string>) => {
     const names = new Set(wanted.map((name) => name.trim().toLowerCase()));
@@ -385,6 +399,31 @@ export const make = Effect.gen(function* () {
         labels: [...detail.labels, ...moreLabels],
         assignees: [...detail.assignees, ...moreAssignees],
       };
+    }),
+
+    getIssueState: Effect.fn("GitHubIssueTracker.getIssueState")(function* (input) {
+      const { owner, name, number } = yield* issue(input, "getIssueState");
+      const lookup = { owner, name, number };
+      const legacy = GraphQLResolver.request(lookup, stateResolver).pipe(
+        graphql(input.host, "getIssueState"),
+        Effect.map(({ repository }) => {
+          const found = repository?.issue;
+          return found == null ? null : toIssueState(found.state, found.stateReason, null);
+        }),
+      );
+      const state = yield* asksStatuses(input.host)
+        ? GraphQLResolver.request(lookup, stateWithStatusResolver).pipe(
+            graphql(input.host, "getIssueState"),
+            Effect.map(({ repository }) => {
+              const found = repository?.issue;
+              return found == null
+                ? null
+                : toIssueState(found.state, found.stateReason, found.status);
+            }),
+            Effect.catchIf(statusesRefused, () => legacy),
+          )
+        : legacy;
+      return state ?? (yield* notFound("getIssueState"));
     }),
 
     getIssueLink: Effect.fn("GitHubIssueTracker.getIssueLink")(function* (input) {

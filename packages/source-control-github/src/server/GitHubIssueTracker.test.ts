@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { IssueTemplateList } from "@t3tools/contracts";
 import * as GitHubAppSignIn from "./GitHubAppSignIn.ts";
@@ -238,6 +240,90 @@ const decodeBody = Schema.decodeUnknownSync(
 );
 
 describe("GitHubIssueTracker", () => {
+  it.effect.each([
+    { host: "github.com", refusesStatuses: false, requests: 5 },
+    // An account the status preview skips refuses each request once, then is asked without it.
+    { host: "github.com", refusesStatuses: true, requests: 10 },
+    { host: "github.acme.dev", refusesStatuses: true, requests: 5 },
+  ])("reads 650 issue states from $host in $requests requests", (example) =>
+    Effect.gen(function* () {
+      let requests = 0;
+      const issues = yield* GitHubIssueTracker.make.pipe(
+        Effect.provide(
+          transport(
+            HttpClient.make((request) => {
+              if (request.body._tag !== "Uint8Array") return Effect.die("Expected GraphQL JSON.");
+              requests++;
+              const { query, variables } = decodeVariables(
+                new TextDecoder().decode(request.body.body),
+              );
+              const withStatus = query.includes("query IssueStateWithStatus");
+              const numbers = Object.entries(variables).filter(([name]) => name.endsWith("number"));
+              const missing = numbers.find(([, number]) => number === 7);
+              const body =
+                withStatus && example.refusesStatuses
+                  ? { errors: [{ message: "Field 'status' doesn't exist on type 'Issue'" }] }
+                  : {
+                      data: Object.fromEntries(
+                        numbers.map(([name, number]) => [
+                          name.replace(/number$/, "repository"),
+                          {
+                            issue:
+                              number === 7
+                                ? null
+                                : {
+                                    state: number === 650 ? "OPEN" : "CLOSED",
+                                    stateReason: number === 650 ? null : "NOT_PLANNED",
+                                    ...(withStatus ? { status: null } : {}),
+                                  },
+                          },
+                        ]),
+                      ),
+                      ...(missing === undefined
+                        ? {}
+                        : {
+                            errors: [
+                              {
+                                type: "NOT_FOUND",
+                                message: "Could not resolve to an Issue with the number of 7.",
+                                path: [missing[0].replace(/number$/, "repository"), "issue"],
+                              },
+                            ],
+                          }),
+                    };
+              return Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response(JSON.stringify(body), {
+                    headers: { "content-type": "application/json" },
+                  }),
+                ),
+              );
+            }),
+          ),
+        ),
+      );
+      const reading = yield* Effect.forEach(
+        Array.from({ length: 650 }, (_, index) => String(index + 1)),
+        (key) =>
+          issues
+            .getIssueState({ cwd: "/w", host: example.host, scope: "acme/web", key })
+            .pipe(Effect.result),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.forkChild);
+      yield* TestClock.adjust("10 millis");
+      yield* TestClock.adjust("10 millis");
+      const states = yield* Fiber.join(reading);
+
+      expect(requests).toBe(example.requests);
+      // One missing issue fails alone.
+      expect(states[6]).toMatchObject({ _tag: "Failure", failure: { reason: "not-found" } });
+      expect(states.filter(({ _tag }) => _tag === "Success")).toHaveLength(649);
+      expect(states[0]).toMatchObject({ success: { closeReason: "not-planned" } });
+      expect(states[649]).toMatchObject({ success: { category: "open" } });
+    }),
+  );
+
   it.effect("reads only the fields needed to link a GitHub issue and rejects missing issues", () =>
     Effect.gen(function* () {
       const requests: unknown[] = [];

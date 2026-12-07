@@ -139,6 +139,12 @@ export interface IssueTrackerApi {
   /** The issue with its first page of conversation, in one read where the tracker allows. */
   readonly getIssue: (input: IssueTarget) => Effect.Effect<TrackerIssueDetail, IssueTrackerError>;
 
+  /**
+   * Only the issue's state. A tracker offers this when it answers many concurrent calls with few
+   * requests; without it the service reads whole issues, a few at a time.
+   */
+  readonly getIssueState?: (input: IssueTarget) => Effect.Effect<IssueState, IssueTrackerError>;
+
   /** Confirms an issue exists and names it for a thread link. */
   readonly getIssueLink?: (
     input: IssueTarget,
