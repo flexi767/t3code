@@ -309,6 +309,7 @@ export const ResourceMonitorMemoryPressureCommand = Schema.Struct({
   type: Schema.Literal("memoryPressure"),
   requestId: TrimmedNonEmptyString,
   sampleHost: Schema.optionalKey(Schema.Boolean),
+  sampleWorkload: Schema.optionalKey(Schema.Boolean),
   sampleCpu: Schema.optionalKey(Schema.Boolean),
   cpuAncestors: Schema.optionalKey(Schema.Boolean),
   agentSlice: Schema.optionalKey(TrimmedNonEmptyString),
@@ -404,6 +405,15 @@ export const ResourceMonitorMemoryPressureEvent = Schema.Struct({
     Schema.Struct({
       sampledAt: NonNegativeInt,
       starts: Schema.Array(Schema.Tuple([PositiveInt, TrimmedNonEmptyString])),
+    }),
+  ),
+  factoryWorkload: Schema.optionalKey(
+    Schema.Struct({
+      version: Schema.Literal(1),
+      sampledAt: NonNegativeInt,
+      counters: Schema.Array(Schema.Tuple([PositiveInt, TrimmedNonEmptyString, Schema.Number])),
+      cpuMs: Schema.optionalKey(Schema.Number),
+      kernelTicks: Schema.optionalKey(NonNegativeInt),
     }),
   ),
   availableMemoryBytes: Schema.optionalKey(NonNegativeInt),

@@ -1,6 +1,8 @@
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod benchmark;
 mod disk_space;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod factory_workload;
 mod host_resources;
 #[cfg(target_os = "linux")]
 mod linux_cpu;
@@ -94,6 +96,8 @@ enum Command {
         request_id: String,
         #[serde(default)]
         sample_host: bool,
+        #[serde(default)]
+        sample_workload: bool,
         #[cfg(target_os = "linux")]
         #[serde(default)]
         sample_cpu: bool,
@@ -138,6 +142,8 @@ enum Input {
         request_id: String,
         space: Option<disk_space::DiskSpace>,
     },
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    FactoryWorkload(MemoryPressureEvent),
     Invalid(String),
     Closed,
 }
@@ -158,11 +164,11 @@ struct Capabilities {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct MemoryPressureEvent<'a> {
+struct MemoryPressureEvent {
     version: u32,
     #[serde(rename = "type")]
     event_type: &'static str,
-    request_id: &'a str,
+    request_id: String,
     /// macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical.
     level: Option<u32>,
     #[cfg(target_os = "linux")]
@@ -177,6 +183,9 @@ struct MemoryPressureEvent<'a> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     verify_processes: Option<VerifyProcessStarts>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    factory_workload: Option<factory_workload::Sample>,
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -1365,6 +1374,8 @@ fn run_monitor(
     let mut config: Option<CollectorConfig> = None;
     let mut next_sample_at: Option<Instant> = None;
     let mut streaming_enabled = false;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let mut workload_in_flight = false;
 
     loop {
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
@@ -1410,6 +1421,11 @@ fn run_monitor(
             }
             Ok(Input::Invalid(message)) => {
                 write_error(&mut writer, "invalid-command", message, true)?;
+            }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Ok(Input::FactoryWorkload(event)) => {
+                workload_in_flight = false;
+                write_event(&mut writer, &event)?;
             }
             Ok(Input::Command(command)) => {
                 if command.version() != PROTOCOL_VERSION {
@@ -1545,6 +1561,7 @@ fn run_monitor(
                     Command::MemoryPressure {
                         request_id,
                         sample_host,
+                        sample_workload,
                         #[cfg(target_os = "linux")]
                         sample_cpu,
                         #[cfg(target_os = "linux")]
@@ -1555,44 +1572,58 @@ fn run_monitor(
                     } => {
                         let level = memory_pressure_level();
                         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-                        let _ = sample_host;
-                        write_event(
-                            &mut writer,
-                            &MemoryPressureEvent {
-                                version: PROTOCOL_VERSION,
-                                event_type: "memoryPressure",
-                                request_id: &request_id,
-                                level,
-                                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                                verify_processes: if sample_host {
-                                    collector.verify_process_starts()
-                                } else {
-                                    None
-                                },
-                                #[cfg(target_os = "linux")]
-                                linux: sample_host.then(|| {
-                                    host_resources::LinuxHostResources::read(
-                                        config.as_ref().map(|settings| settings.root_pid),
-                                        agent_slice.as_deref(),
-                                    )
-                                }),
-                                #[cfg(target_os = "linux")]
-                                linux_cpu: if sample_cpu {
-                                    linux_cpu::LinuxCpu::read(
-                                        config.as_ref().map(|settings| settings.root_pid),
-                                        cpu_ancestors,
-                                    )
-                                } else {
-                                    None
-                                },
-                                #[cfg(target_os = "macos")]
-                                available_memory_bytes: if sample_host && level.unwrap_or(0) < 4 {
-                                    host_resources::available_memory_bytes()
-                                } else {
-                                    None
-                                },
+                        let _ = (sample_host, sample_workload);
+                        let event = MemoryPressureEvent {
+                            version: PROTOCOL_VERSION,
+                            event_type: "memoryPressure",
+                            request_id,
+                            level,
+                            #[cfg(any(target_os = "linux", target_os = "macos"))]
+                            factory_workload: None,
+                            #[cfg(any(target_os = "linux", target_os = "macos"))]
+                            verify_processes: if sample_host {
+                                collector.verify_process_starts()
+                            } else {
+                                None
                             },
-                        )?;
+                            #[cfg(target_os = "linux")]
+                            linux: sample_host.then(|| {
+                                host_resources::LinuxHostResources::read(
+                                    config.as_ref().map(|settings| settings.root_pid),
+                                    agent_slice.as_deref(),
+                                )
+                            }),
+                            #[cfg(target_os = "linux")]
+                            linux_cpu: if sample_cpu {
+                                linux_cpu::LinuxCpu::read(
+                                    config.as_ref().map(|settings| settings.root_pid),
+                                    cpu_ancestors,
+                                )
+                            } else {
+                                None
+                            },
+                            #[cfg(target_os = "macos")]
+                            available_memory_bytes: if sample_host && level.unwrap_or(0) < 4 {
+                                host_resources::available_memory_bytes()
+                            } else {
+                                None
+                            },
+                        };
+                        #[cfg(any(target_os = "linux", target_os = "macos"))]
+                        if sample_workload && !workload_in_flight {
+                            let sender = sender.clone();
+                            // A stalled optional scan must leave native pressure and history responsive.
+                            workload_in_flight = thread::Builder::new()
+                                .name("factory-workload".into())
+                                .spawn(move || {
+                                    let mut event = event;
+                                    event.factory_workload = factory_workload::sample();
+                                    let _ = sender.send(Input::FactoryWorkload(event));
+                                })
+                                .is_ok();
+                            continue;
+                        }
+                        write_event(&mut writer, &event)?;
                     }
                     Command::DiskSpace {
                         request_id,

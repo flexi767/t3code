@@ -100,6 +100,7 @@ fn collect(input: &SyncSender<Input>, replies: &Receiver<Vec<u8>>, phase: &str) 
                 version: PROTOCOL_VERSION,
                 request_id: request_id.clone(),
                 sample_host: true,
+                sample_workload: false,
                 #[cfg(target_os = "linux")]
                 sample_cpu: true,
                 #[cfg(target_os = "linux")]

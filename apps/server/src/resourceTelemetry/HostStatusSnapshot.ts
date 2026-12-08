@@ -18,6 +18,8 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as HostResources from "./HostResources.ts";
+import * as HostWorkloadSocket from "./HostWorkloadSocket.ts";
+import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 
 const TIME_ZONE = "Europe/Sofia";
 const REPORT_INTERVAL = "60 seconds";
@@ -105,6 +107,7 @@ export const layer = Layer.effectDiscard(
     const providers = yield* ProviderRegistry.ProviderRegistry;
     const usage = yield* UsageService.UsageService;
     const host = yield* HostResources.HostResources;
+    const native = yield* NativeTelemetryClient.NativeTelemetryClient;
 
     const readShell = Effect.fn("HostStatusSnapshot.readShell")(function* () {
       // Factory can still pair an older attempt with a registered worktree.
@@ -297,6 +300,20 @@ export const layer = Layer.effectDiscard(
         },
       });
     });
+
+    const workloadSocket = yield* HostWorkloadSocket.open(config.stateDir, writeSnapshot).pipe(
+      Effect.orElseSucceed(() => undefined),
+    );
+    if (workloadSocket !== undefined) {
+      yield* Effect.gen(function* () {
+        const sample = yield* native.readHostResources({ sampleHost: false, sampleWorkload: true });
+        if (sample?.factoryWorkload !== undefined) workloadSocket(sample.factoryWorkload);
+      }).pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced(HostResources.HOST_SAMPLE_INTERVAL)),
+        Effect.forkScoped,
+      );
+    }
 
     yield* publishPressure().pipe(
       Effect.ignore,

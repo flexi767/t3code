@@ -183,6 +183,7 @@ export interface NativeTelemetryClientHealth {
 interface HostResourceRequest {
   readonly agentSlice?: string | undefined;
   readonly sampleHost?: boolean;
+  readonly sampleWorkload?: boolean;
   readonly sampleCpu?: boolean;
   readonly cpuAncestors?: boolean;
 }
@@ -1127,6 +1128,7 @@ export const make = Effect.fn("resourceTelemetry.nativeTelemetryClient.make")(fu
       type: "memoryPressure",
       requestId,
       sampleHost: request.sampleHost ?? true,
+      ...(request.sampleWorkload === true ? { sampleWorkload: true } : {}),
       sampleCpu: request.sampleCpu ?? false,
       cpuAncestors: request.cpuAncestors ?? false,
       ...(request.agentSlice === undefined ? {} : { agentSlice: request.agentSlice }),
