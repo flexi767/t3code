@@ -55,10 +55,12 @@ function resolveNumericLocale(locale: string | undefined): string | undefined {
     if (!current.region) return locale;
     const regional = new Intl.Locale(`und-${current.region}`).maximize();
     if (regional.language === current.language) return locale;
-    return new Intl.Locale(
-      `${regional.language}-${current.region}`,
-      current.hourCycle ? { hourCycle: current.hourCycle } : {},
-    ).toString();
+    const { calendar, numberingSystem } = new Intl.DateTimeFormat(locale).resolvedOptions();
+    return new Intl.Locale(`${regional.language}-${current.region}`, {
+      calendar,
+      numberingSystem,
+      ...(current.hourCycle ? { hourCycle: current.hourCycle } : {}),
+    }).toString();
   } catch {
     return locale;
   }
