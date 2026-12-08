@@ -3,6 +3,7 @@ import * as NodeOS from "node:os";
 import * as NodePerfHooks from "node:perf_hooks";
 
 import type { ServerEventLoopStall } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { RotatingFileSink, RotatingFileSinkError } from "@t3tools/shared/logging";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -27,6 +28,9 @@ const STALL_LOG_MAX_BYTES = 256 * 1024;
 const NOTICEABLE_STALL_MS = 5000;
 // Clients show what they get, so an old stall must not explain a new drop.
 const NOTICEABLE_STALL_MAX_AGE_MS = 5 * 60_000;
+const loadWindows = (["1m", "5m", "15m"] as const).map((window) =>
+  Metric.withAttributes(Metrics.hostLoadAverage, { window }),
+);
 
 export class EventLoopMonitor extends Context.Reference<{
   /**
@@ -55,13 +59,14 @@ export interface EventLoopReadings {
   readonly heapUsedBytes: number;
   /** Wall time the readings cover. */
   readonly elapsedMs: number;
-  /** One-minute load average, undefined on Windows. */
-  readonly loadAverage: number | undefined;
+  /** OS load averages in 1-, 5-, and 15-minute order. */
+  readonly loadAverages: readonly number[];
   readonly cpuCount: number;
 }
 
 // Node skips the first gap after a reset, so a stall right at a sample boundary can be missed.
 const makeNodeSampler = Effect.gen(function* () {
+  const platform = yield* HostProcess.Platform;
   const histogram = yield* Effect.acquireRelease(
     Effect.sync(() => {
       const histogram = NodePerfHooks.monitorEventLoopDelay({ resolution: RESOLUTION_MS });
@@ -95,8 +100,7 @@ const makeNodeSampler = Effect.gen(function* () {
       rssBytes: memory.rss,
       heapUsedBytes: memory.heapUsed,
       elapsedMs: nextSampledAt - sampledAt,
-      // Windows has no load average and reports 0, which a running process never sees elsewhere.
-      loadAverage: NodeOS.loadavg()[0] || undefined,
+      loadAverages: platform === "win32" ? [] : NodeOS.loadavg(),
       cpuCount: NodeOS.availableParallelism(),
     };
     histogram.reset();
@@ -126,6 +130,10 @@ const recordGauges = Effect.fnUntraced(function* (readings: EventLoopReadings) {
   );
   if (readings.elapsedMs > 0) {
     yield* Metric.update(Metrics.serverCpuUtilization, cpuMs / readings.elapsedMs);
+  }
+  for (const [index, gauge] of loadWindows.entries()) {
+    const load = readings.loadAverages[index];
+    if (load !== undefined) yield* Metric.update(gauge, load);
   }
 });
 
@@ -176,7 +184,13 @@ const layerWith = (
         yield* recordGauges(readings);
         const delayMaxMs = stallMs(readings);
         if (delayMaxMs === undefined) return;
-        const { utilization, usage, rssBytes, loadAverage, cpuCount } = readings;
+        const {
+          utilization,
+          usage,
+          rssBytes,
+          loadAverages: [loadAverage],
+          cpuCount,
+        } = readings;
         const now = yield* DateTime.now;
         const detectedAt = DateTime.formatIso(now);
         if (delayMaxMs >= NOTICEABLE_STALL_MS) {

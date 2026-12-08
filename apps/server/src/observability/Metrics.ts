@@ -78,6 +78,10 @@ export const serverCpuUtilization = Metric.gauge("t3_server_cpu_utilization", {
   description: "CPU time the server used per second over the last sample; 1 is one full core.",
 });
 
+export const hostLoadAverage = Metric.gauge("t3_host_load_average", {
+  description: "Operating system load average over the labelled time window.",
+});
+
 export const serverEventLoopUtilization = Metric.gauge("t3_server_event_loop_utilization", {
   description: "Share of the last sample the server's event loop spent busy.",
 });
