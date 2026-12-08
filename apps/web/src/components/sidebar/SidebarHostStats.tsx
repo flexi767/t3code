@@ -31,6 +31,13 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/side
 import { FactoryHostActivityRows, useFactoryHostActivity } from "./SidebarFactoryHostActivity";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
 
+const hostStatsOrder = new Map([
+  ["m5", 0],
+  ["m3", 1],
+  ["r", 2],
+  ["s", 3],
+]);
+
 const reasons = {
   preparing: msg("Preparing to start"),
   starting: msg("Still starting"),
@@ -207,6 +214,9 @@ function HostRow({
             {snapshot.diskFreeBytes == null
               ? null
               : gt` · ${{ free: formatBytes(snapshot.diskFreeBytes) }} disk free`}
+            {snapshot.cpuLoadAverage === undefined
+              ? null
+              : gt` · Load 5m ${{ loadFive: snapshot.cpuLoadAverage.fiveMinutes.toFixed(2) }} / 15m ${{ loadFifteen: snapshot.cpuLoadAverage.fifteenMinutes.toFixed(2) }}`}
           </p>
         ) : null}
       </div>
@@ -272,6 +282,13 @@ export function FleetHostRows({
   const environments = catalog.filter(
     (environment) => environment.label.trim().toLowerCase() !== "j",
   );
+  if (stats) {
+    environments.sort(
+      (left, right) =>
+        (hostStatsOrder.get(left.label.trim().toLowerCase()) ?? hostStatsOrder.size) -
+        (hostStatsOrder.get(right.label.trim().toLowerCase()) ?? hostStatsOrder.size),
+    );
+  }
   const factoryActivity = useFactoryHostActivity(environments, stats);
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
   for (const thread of useThreadShells(stats)) {

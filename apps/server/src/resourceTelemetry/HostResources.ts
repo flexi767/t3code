@@ -1115,10 +1115,14 @@ const make = Effect.fn("makeHostResources")(function* () {
     }
     const { disk, root, volumes } = yield* diskSpace(kernel !== null);
     const disks = yield* sampleDisks(volumes);
+    const [loadOne, loadFive, loadFifteen] = platform === "win32" ? [] : NodeOS.loadavg();
     return {
       resources: {
         sampledAt: yield* Clock.currentTimeMillis,
         cpuUtilization,
+        ...(loadFive !== undefined && loadFifteen !== undefined
+          ? { cpuLoadAverage: { fiveMinutes: loadFive, fifteenMinutes: loadFifteen } }
+          : {}),
         cpuCount,
         availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
         totalMemoryBytes,
@@ -1129,7 +1133,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       darwinMemoryLevel,
       darwinAvailableMemoryBytes,
       verifyProcesses: kernel?.native ? kernel.verifyProcesses : darwin?.verifyProcesses,
-      loadOne: platform === "win32" ? null : (NodeOS.loadavg()[0] ?? null),
+      loadOne: loadOne ?? null,
       linux:
         kernel === null
           ? null

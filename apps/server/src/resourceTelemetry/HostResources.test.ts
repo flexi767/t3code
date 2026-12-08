@@ -26,6 +26,8 @@ const host = vi.hoisted(() => ({
   busy: 0,
   reads: 0,
   load: 0,
+  loadFive: 0,
+  loadFifteen: 0,
   disk: { bavail: 512 * 1024 * 1024, blocks: 1024 * 1024 * 1024, bsize: 512 },
   worktreesDisk: null as { bavail: number; blocks: number; bsize: number } | null,
   disksByPath: {} as Record<string, { bavail: number; blocks: number; bsize: number }>,
@@ -72,7 +74,7 @@ vi.mock("node:os", async (importOriginal) => {
   return {
     ...actual,
     totalmem: () => 4 * 1024 ** 3,
-    loadavg: () => [host.load, host.load, host.load],
+    loadavg: () => [host.load, host.loadFive, host.loadFifteen],
     availableParallelism: () => 8,
     cpus: () => {
       const elapsed = 100 * host.reads++;
@@ -91,6 +93,8 @@ const setup = (busy = 0) => {
   host.busy = busy;
   host.reads = 0;
   host.load = 0;
+  host.loadFive = 0;
+  host.loadFifteen = 0;
   host.disk = { bavail: 512 * 1024 * 1024, blocks: 1024 * 1024 * 1024, bsize: 512 };
   host.worktreesDisk = null;
   host.disksByPath = {};
@@ -172,11 +176,17 @@ describe("HostResources.layer", () => {
     const reads = new Map<string, number>();
     return Effect.gen(function* () {
       setup();
+      host.loadFive = 2.5;
+      host.loadFifteen = 1.75;
       const resources = yield* HostResources.HostResources;
       const request = yield* Effect.forkChild(resources.observe);
       yield* TestClock.adjust("200 millis");
       const observation = yield* Fiber.join(request);
       expect(observation.resources.totalMemoryBytes).toBe(GiB);
+      expect(observation.resources).toHaveProperty("cpuLoadAverage", {
+        fiveMinutes: 2.5,
+        fifteenMinutes: 1.75,
+      });
       expect(observation.linux).toMatchObject({
         cpuSomeAvg60: 0.3,
         memoryFullAvg60: 0.7,
@@ -552,7 +562,8 @@ describe("HostResources.layer", () => {
           ),
         ),
       );
-      yield* read.pipe(Effect.provide(winLayer));
+      const snapshot = yield* read.pipe(Effect.provide(winLayer));
+      expect(snapshot).not.toHaveProperty("cpuLoadAverage");
       expect(commands).toEqual([
         String.raw`D:\WinSys\System32\WindowsPowerShell\v1.0\powershell.exe`,
       ]);

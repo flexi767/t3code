@@ -20,6 +20,8 @@ vi.mock("../../state/environments", () => ({
       { environmentId: "s", label: "S", connection: { phase: "connected" } },
       { environmentId: "k", label: "K", connection: { phase: "offline" } },
       { environmentId: "j", label: "J", connection: { phase: "offline" } },
+      { environmentId: "m3", label: "M3", connection: { phase: "connected" } },
+      { environmentId: "m5", label: "M5", connection: { phase: "connected" } },
     ],
   }),
 }));
@@ -74,7 +76,8 @@ vi.mock("../../state/server", async (importOriginal) => {
       fleetRolloutBlockers: ({ environmentId }: { environmentId: string }) => environmentId,
       factoryHostActivity: ({ environmentId }: { environmentId: string }) =>
         environmentId === "r" ? "factory" : null,
-      liveHostResources: () => "resources",
+      liveHostResources: ({ environmentId }: { environmentId: string }) =>
+        environmentId === "m3" ? "legacy-resources" : "resources",
     },
   };
 });
@@ -98,12 +101,15 @@ vi.mock("../../state/query", () => ({
           ]
         : source === "s"
           ? []
-          : source === "resources"
+          : source === "resources" || source === "legacy-resources"
             ? {
                 totalMemoryBytes: 16 * 1024 ** 3,
                 availableMemoryBytes: 10 * 1024 ** 3,
                 cpuUtilization: 0.21,
                 diskFreeBytes: 100 * 1024 ** 3,
+                ...(source === "resources"
+                  ? { cpuLoadAverage: { fiveMinutes: 2.5, fifteenMinutes: 1.75 } }
+                  : {}),
                 rollout: {
                   version: "1.2.3-preview.20261205.5",
                   phase: "verifying",
@@ -161,6 +167,14 @@ describe("SidebarHostStats", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Host stats" }));
     const popup = page.getByRole("dialog", { name: "Host stats" });
+    await vi.waitFor(() => {
+      expect(
+        popup
+          .getByRole("heading", { level: 3 })
+          .elements()
+          .map((row) => row.textContent),
+      ).toEqual(["M5", "M3", "R", "S", "K"]);
+    });
     await expect.element(popup.getByText("Fleet update blocked by one turn")).toBeVisible();
     await expect.element(popup.getByText(/Waiting for your input/)).toBeVisible();
     const started = formatNumericDateTime(
@@ -177,7 +191,16 @@ describe("SidebarHostStats", () => {
       .element(popup.getByRole("link", { name: "R", exact: true }))
       .toHaveAttribute("href", "/settings/diagnostics?machine=r");
     await expect
-      .element(popup.getByText("Mem 6.0 of 16.0 GB · 21% CPU · 100 GB disk free").first())
+      .element(popup.getByText("Mem 6.0 of 16.0 GB · 21% CPU · 100 GB disk free", { exact: true }))
+      .toBeVisible();
+    await expect
+      .element(
+        popup
+          .getByText("Mem 6.0 of 16.0 GB · 21% CPU · 100 GB disk free · Load 5m 2.50 / 15m 1.75", {
+            exact: true,
+          })
+          .first(),
+      )
       .toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "Verify a patch", exact: true }))

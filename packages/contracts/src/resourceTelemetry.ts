@@ -142,6 +142,12 @@ export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  cpuLoadAverage: Schema.optionalKey(
+    Schema.Struct({
+      fiveMinutes: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+      fifteenMinutes: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+    }),
+  ),
   cpuCount: NonNegativeInt,
   availableMemoryBytes: NonNegativeInt,
   totalMemoryBytes: NonNegativeInt,
