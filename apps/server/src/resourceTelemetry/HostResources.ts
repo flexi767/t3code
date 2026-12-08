@@ -171,7 +171,7 @@ function psiAverage(text: string, kind: "some" | "full", window: "avg10" | "avg6
 }
 
 export interface PressureSample {
-  /** Linux PSI avg10 percentages for memory. */
+  /** Linux PSI avg10 percentages for memory: the host's, or the server cgroup's without the slice. */
   readonly memorySome: number | null;
   readonly memoryFull: number | null;
   readonly agentsMemoryFull: number | null;
@@ -1085,12 +1085,18 @@ const make = Effect.fn("makeHostResources")(function* () {
       darwinAvailableMemoryBytes = darwinAvailableMemory(output);
       availableMemoryBytes = darwinAvailableMemoryBytes ?? availableMemoryBytes;
     }
-    if (kernel?.native) {
+    // Agents in a slice outside the server's cgroup use host memory.
+    const agents = cgroup === null ? undefined : yield* agentScope.controlGroups;
+    const agentsOutsideServer =
+      cgroup !== null &&
+      agents !== undefined &&
+      !`${CGROUP_ROOT}${agents.slice}/`.startsWith(`${cgroup}/`);
+    if (kernel?.native && !agentsOutsideServer) {
       if (kernel.cgroupMemoryTotalBytes !== null && kernel.cgroupMemoryAvailableBytes !== null) {
         totalMemoryBytes = Math.min(totalMemoryBytes, kernel.cgroupMemoryTotalBytes);
         availableMemoryBytes = Math.min(availableMemoryBytes, kernel.cgroupMemoryAvailableBytes);
       }
-    } else if (cgroup !== null) {
+    } else if (cgroup !== null && !agentsOutsideServer) {
       const memoryMax = cgroupNumber(yield* readFile(`${cgroup}/memory.max`), /^(\d+)$/m);
       const memoryCurrent =
         memoryMax === null
@@ -1159,6 +1165,10 @@ const make = Effect.fn("makeHostResources")(function* () {
     const linux = platform === "linux";
     const agents = linux ? yield* agentScope.controlGroups : undefined;
     const kernel = linux ? yield* readLinuxKernel : null;
+    // With no agents slice, the server's own cgroup is where its agents run.
+    const serverCgroupPath = linux && agents === undefined ? yield* serverCgroup : null;
+    const serverMemoryPsi =
+      serverCgroupPath === null ? "" : yield* readFile(`${serverCgroupPath}/memory.pressure`);
     const agentsMemoryFull = kernel?.native
       ? kernel.agentsMemoryFullAvg10
       : agents === undefined
@@ -1219,8 +1229,8 @@ const make = Effect.fn("makeHostResources")(function* () {
             }
           : null;
     const sample: PressureSample = {
-      memorySome: kernel?.memorySomeAvg10 ?? null,
-      memoryFull: kernel?.memoryFullAvg10 ?? null,
+      memorySome: psiAverage(serverMemoryPsi, "some", "avg10") ?? kernel?.memorySomeAvg10 ?? null,
+      memoryFull: psiAverage(serverMemoryPsi, "full", "avg10") ?? kernel?.memoryFullAvg10 ?? null,
       agentsMemoryFull,
       memoryAvailableShare:
         agents === undefined || memoryAvailable == null || memoryTotal == null || memoryTotal === 0
