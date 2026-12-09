@@ -102,7 +102,7 @@ function CountSelect({
   onChange: ((value: number) => void) | null;
 }) {
   return (
-    <span className="inline-flex items-center gap-1">
+    <span className="inline-flex items-center text-2xs text-muted-foreground">
       {label}
       <Select
         value={value}
@@ -111,7 +111,7 @@ function CountSelect({
           if (typeof next === "number" && next !== value) onChange?.(next);
         }}
       >
-        <SelectTrigger size="compact" variant="ghost" aria-label={label} className="min-w-0">
+        <SelectTrigger size="xs" variant="ghost" aria-label={label} className="min-w-0">
           <SelectValue />
         </SelectTrigger>
         <SelectPopup>
@@ -139,14 +139,14 @@ export function FactoryHostControlsRow({
   const [host, { drain, maxRuns, verifySlots }] = entry;
   const { set } = controls;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 text-2xs text-muted-foreground">
+    <>
       <InlineButton
         disabled={set === null}
         onClick={() => void set?.({ host, setting: "drain", value: !drain })}
       >
         {drain ? gt`Resume` : gt`Drain`}
       </InlineButton>
-      {drain ? <span>{gt`Draining`}</span> : null}
+      {drain ? <span className="text-2xs text-muted-foreground">{gt`Draining`}</span> : null}
       <CountSelect
         label={gt`Agents`}
         value={maxRuns}
@@ -159,7 +159,7 @@ export function FactoryHostControlsRow({
         options={VERIFY_COUNTS}
         onChange={set && ((value) => void set({ host, setting: "verifySlots", value }))}
       />
-    </div>
+    </>
   );
 }
 

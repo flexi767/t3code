@@ -267,6 +267,9 @@ function HostRow({
             label
           )}
         </h3>
+        {stats && connected && controls ? (
+          <FactoryHostControlsRow environment={environment} controls={controls} />
+        ) : null}
         {!connected ? (
           <span className="text-2xs text-muted-foreground">{gt`Disconnected`}</span>
         ) : snapshot !== null ? (
@@ -284,9 +287,6 @@ function HostRow({
           </p>
         ) : null}
       </div>
-      {stats && connected && controls ? (
-        <FactoryHostControlsRow environment={environment} controls={controls} />
-      ) : null}
       {connected && snapshot?.rollout ? (
         <RolloutPhase environmentId={environmentId} rollout={snapshot.rollout} />
       ) : null}
