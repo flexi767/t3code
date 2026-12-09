@@ -193,6 +193,7 @@ const fleetAntigravityHosts = new Set<EnvironmentId>([
   EnvironmentId.make("c06cd036-7c49-4340-a4f9-0cb4c4fe8022"), // K
   EnvironmentId.make("f56b3990-f031-4e7a-9c9b-c6166a702eb7"), // M3
   EnvironmentId.make("2c1670a2-2196-43fc-8527-d51cc6e7650a"), // M5
+  EnvironmentId.make("7e3e727c-74d3-4a0e-bc63-4ccc4870fdd1"), // R2
 ]);
 
 function isFleetAntigravityInstance(provider: ServerProvider): boolean {

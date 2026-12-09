@@ -59,6 +59,7 @@ describe("fork Antigravity quota sources", () => {
   const s = EnvironmentId.make("43f8a287-6d11-4ba2-86a2-9ac38931676c");
   const k = EnvironmentId.make("c06cd036-7c49-4340-a4f9-0cb4c4fe8022");
   const m5 = EnvironmentId.make("2c1670a2-2196-43fc-8527-d51cc6e7650a");
+  const r2 = EnvironmentId.make("7e3e727c-74d3-4a0e-bc63-4ccc4870fdd1");
   const other = EnvironmentId.make("other");
   const instanceId = ProviderInstanceId.make("antigravity");
   const driver = ProviderDriverKind.make("antigravity");
@@ -104,6 +105,7 @@ describe("fork Antigravity quota sources", () => {
       [s, presentation("s", [fallback])],
       [k, presentation("k", [report(current, 23)])],
       [m5, presentation("m5", [unavailable])],
+      [r2, presentation("r2", [report(current, 24)])],
       [r, presentation("Renamed primary", [primary], phase)],
       [other, presentation("Other", [report(current, 42)])],
     ]);
