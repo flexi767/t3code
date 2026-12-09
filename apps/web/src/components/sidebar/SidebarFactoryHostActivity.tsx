@@ -104,7 +104,7 @@ function CountSelect({
   onChange: ((value: number) => void) | null;
 }) {
   return (
-    <span className="inline-flex items-center text-2xs text-muted-foreground">
+    <span className="inline-flex items-center gap-x-0.5">
       {label}
       <Select
         value={value}
@@ -144,14 +144,14 @@ export function FactoryHostControlsRow({
   const [host, { drain, maxRuns, verifySlots }] = entry;
   const { set } = controls;
   return (
-    <>
+    <span className="inline-flex items-center gap-x-2 text-2xs text-muted-foreground [&_[data-slot=inline-button]]:text-2xs [&_[data-slot=inline-button]]:font-normal [&_[data-slot=select-trigger]]:h-auto [&_[data-slot=select-trigger]]:gap-0.5 [&_[data-slot=select-trigger]]:px-0.5 [&_[data-slot=select-trigger]]:text-2xs">
       <InlineButton
         disabled={set === null}
         onClick={() => void set?.({ host, setting: "drain", value: !drain })}
       >
         {drain ? gt`Resume` : gt`Drain`}
       </InlineButton>
-      {drain ? <span className="text-2xs text-muted-foreground">{gt`Draining`}</span> : null}
+      {drain ? <span>{gt`Draining`}</span> : null}
       <CountSelect
         label={gt`Agents`}
         value={maxRuns}
@@ -164,7 +164,7 @@ export function FactoryHostControlsRow({
         options={VERIFY_COUNTS}
         onChange={set && ((value) => void set({ host, setting: "verifySlots", value }))}
       />
-    </>
+    </span>
   );
 }
 

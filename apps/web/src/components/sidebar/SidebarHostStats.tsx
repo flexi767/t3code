@@ -53,8 +53,9 @@ const hostStatsOrder = new Map([
   ["m5", 0],
   ["m3", 1],
   ["r", 2],
-  ["s", 3],
-  ["r2", 4],
+  ["r2", 3],
+  ["s", 4],
+  ["k", 5],
 ]);
 
 const reasons = {
@@ -360,23 +361,37 @@ export function FleetHostRows({
       </p>
     );
   return (
-    <div className="divide-y divide-border/60">
+    <div
+      className={
+        stats
+          ? "grid w-[min(81rem,calc(100vw-4rem))] grid-cols-1 @3xl:grid-cols-2"
+          : "divide-y divide-border/60"
+      }
+    >
       {environments.map((environment) => (
-        <HostRow
+        <div
           key={environment.environmentId}
-          environment={environment}
-          stats={stats}
-          activeThreads={activeByHost.get(environment.environmentId) ?? []}
-          factoryActivity={factoryActivity}
-          controls={controls}
-          machine={machines.get(environment.environmentId) ?? "server"}
-          providerEntries={
+          className={
             stats
-              ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
+              ? "min-w-0 border-t border-border/60 first:border-t-0 @3xl:nth-[2]:border-t-0 @3xl:odd:pr-3 @3xl:even:border-l @3xl:even:pl-3"
               : undefined
           }
-          onNavigate={onNavigate}
-        />
+        >
+          <HostRow
+            environment={environment}
+            stats={stats}
+            activeThreads={activeByHost.get(environment.environmentId) ?? []}
+            factoryActivity={factoryActivity}
+            controls={controls}
+            machine={machines.get(environment.environmentId) ?? "server"}
+            providerEntries={
+              stats
+                ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
+                : undefined
+            }
+            onNavigate={onNavigate}
+          />
+        </div>
       ))}
     </div>
   );
@@ -404,10 +419,10 @@ export function SidebarHostStats({
         <PopoverPopup
           side="top"
           align="start"
-          className="w-[60rem] max-w-[calc(100vw-2rem)]"
+          className="@container w-[84rem] max-w-[calc(100vw-2rem)]"
           padding="compact"
         >
-          <div className="flex items-center justify-between">
+          <div className="flex w-[min(81rem,calc(100vw-4rem))] items-center justify-between">
             <PopoverTitle>
               <T>Host stats</T>
             </PopoverTitle>

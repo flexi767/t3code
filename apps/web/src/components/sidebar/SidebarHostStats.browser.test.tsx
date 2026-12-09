@@ -282,7 +282,7 @@ describe("SidebarHostStats", () => {
           .getByRole("heading", { level: 3 })
           .elements()
           .map((row) => row.textContent),
-      ).toEqual(["M5", "M3", "R", "S", "R2", "K"]);
+      ).toEqual(["M5", "M3", "R", "R2", "S", "K"]);
     });
     await expect.element(popup.getByText("Fleet update blocked by one turn")).toBeVisible();
     await expect.element(popup.getByText(/Waiting for your input/)).toBeVisible();
