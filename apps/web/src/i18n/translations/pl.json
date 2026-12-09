@@ -24870,5 +24870,12 @@
   ],
   "1cf5284b44ed8443": "Scalanie oczekuje",
   "4592f5bad7b8382b": ["Mem ", ["used"], "/", ["total"], " GB"],
-  "68f2f1dc562851a0": [" · Obciążenie ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]]
+  "68f2f1dc562851a0": [" · Obciążenie ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]],
+  "201d23b39a70d0df": "Wznów",
+  "5b5d473cbbc3fa54": "Opróżnij",
+  "8ee4ef6924205c61": "Opróżnianie",
+  "ef208aad1dd49602": "Weryfikacje",
+  "20192c3f7ee50bc9": "Pełna weryfikacja",
+  "02dbbcee8bf64156": "Tylko zmienione pliki",
+  "a3290a2f60e71ead": ["drzewo ", ["tree"]]
 }

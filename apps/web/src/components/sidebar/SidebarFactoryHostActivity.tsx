@@ -1,17 +1,26 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { AuthDiagnosticsReadScope, type FactoryHostActivity } from "@t3tools/contracts";
+import {
+  AuthDiagnosticsReadScope,
+  AuthEnvironmentMaintainScope,
+  type FactoryHostActivity,
+  type FactoryHostSettingInput,
+  type FactoryHostSettings,
+} from "@t3tools/contracts";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Link } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
+import { useAtomCommand } from "../../state/use-atom-command";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatNumericDateTime } from "../../timestampFormat";
 import { InlineButton } from "../ui/button";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
 
 const FACTORY_DASHBOARD = "https://sf.topkoli.com";
@@ -42,9 +51,124 @@ export function useFactoryHostActivity(
   return query.error === null ? query.data : null;
 }
 
+export type FactoryHostControls = {
+  settings: FactoryHostSettings;
+  set: ((input: FactoryHostSettingInput) => Promise<void>) | null;
+};
+
+export function useFactoryHostControls(
+  environments: ReadonlyArray<EnvironmentPresentation>,
+  enabled: boolean,
+): FactoryHostControls | null {
+  const source = enabled
+    ? environments.find(
+        (environment) => environment.connection.phase === "connected" && isHost(environment, "r"),
+      )
+    : undefined;
+  const environmentId = source?.environmentId ?? null;
+  const allowed = useEnvironmentScope(environmentId, AuthDiagnosticsReadScope);
+  const canWrite = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
+  const query = useEnvironmentQuery(
+    environmentId !== null && allowed
+      ? serverEnvironment.factoryHostSettings({ environmentId, input: {} })
+      : null,
+  );
+  const run = useAtomCommand(serverEnvironment.setFactoryHostSetting);
+  if (query.error !== null || query.data === null) return null;
+  return {
+    settings: query.data,
+    set:
+      environmentId !== null && canWrite
+        ? async (input) => {
+            const result = await run({ environmentId, input });
+            if (result._tag === "Success") query.refresh();
+          }
+        : null,
+  };
+}
+
+const AGENT_COUNTS = Array.from({ length: 33 }, (_, count) => count);
+const VERIFY_COUNTS = [1, 2, 3, 4, 5, 6];
+
+function CountSelect({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  options: ReadonlyArray<number>;
+  onChange: ((value: number) => void) | null;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      {label}
+      <Select
+        value={value}
+        disabled={onChange === null}
+        onValueChange={(next) => {
+          if (typeof next === "number" && next !== value) onChange?.(next);
+        }}
+      >
+        <SelectTrigger size="compact" variant="ghost" aria-label={label} className="min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {options.map((count) => (
+            <SelectItem key={count} value={count}>
+              {count}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </span>
+  );
+}
+
+export function FactoryHostControlsRow({
+  environment,
+  controls,
+}: {
+  environment: EnvironmentPresentation;
+  controls: FactoryHostControls;
+}) {
+  const gt = useGT();
+  const entry = Object.entries(controls.settings).find(([host]) => isHost(environment, host));
+  if (!entry) return null;
+  const [host, { drain, maxRuns, verifySlots }] = entry;
+  const { set } = controls;
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 text-2xs text-muted-foreground">
+      <InlineButton
+        disabled={set === null}
+        onClick={() => void set?.({ host, setting: "drain", value: !drain })}
+      >
+        {drain ? gt`Resume` : gt`Drain`}
+      </InlineButton>
+      {drain ? <span>{gt`Draining`}</span> : null}
+      <CountSelect
+        label={gt`Agents`}
+        value={maxRuns}
+        options={AGENT_COUNTS}
+        onChange={set && ((value) => void set({ host, setting: "maxRuns", value }))}
+      />
+      <CountSelect
+        label={gt`Verifies`}
+        value={verifySlots}
+        options={VERIFY_COUNTS}
+        onChange={set && ((value) => void set({ host, setting: "verifySlots", value }))}
+      />
+    </div>
+  );
+}
+
 function failureUrl(failure: FactoryHostActivity["failures"][number]) {
   if (failure.kind === "verify" && failure.id !== null) {
     return `${FACTORY_DASHBOARD}/verify/${encodeURIComponent(failure.id)}`;
+  }
+  if (failure.kind === "landing" && failure.endEventId) {
+    return `${FACTORY_DASHBOARD}/landings?selected=${encodeURIComponent(failure.endEventId)}`;
   }
   const filters = new URLSearchParams({ host: failure.host });
   if (failure.issue !== null) filters.set("issue", String(failure.issue));
@@ -56,6 +180,10 @@ function failureUrl(failure: FactoryHostActivity["failures"][number]) {
   filters.set("result", "failed");
   if (failure.id !== null) filters.set("landing", failure.id);
   return `${FACTORY_DASHBOARD}/landings?${filters}`;
+}
+
+function targetLabel(project: string | null, issue: number | null) {
+  return issue === null ? project : `${project ?? ""} #${issue}`.trim();
 }
 
 export function FactoryHostActivityRows({
@@ -70,6 +198,7 @@ export function FactoryHostActivityRows({
   onNavigate: () => void;
 }) {
   const gt = useGT();
+  const messages = useMessages();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const supervisors = activity.supervisors.filter(({ host }) =>
     isHost(environment, normalizedHost(host)),
@@ -81,21 +210,25 @@ export function FactoryHostActivityRows({
     ...(activity.running ?? []).map(({ kind, startedAt, host, issue, project, queue }) => ({
       kind,
       since: startedAt,
+      waitMs: null,
       queue,
       host,
       issue,
       project,
       key: `${kind}:${startedAt}:${project}:${issue}`,
     })),
-    ...(activity.waitingLandings ?? []).map(({ waitingSince, host, pid, issue, project }) => ({
-      kind: "waiting" as const,
-      since: waitingSince,
-      queue: undefined,
-      host,
-      issue,
-      project,
-      key: `waiting:${pid}:${waitingSince}`,
-    })),
+    ...(activity.waitingLandings ?? []).map(
+      ({ waitingSince, waitMs, host, pid, issue, project }) => ({
+        kind: "waiting" as const,
+        since: waitingSince,
+        waitMs,
+        queue: undefined,
+        host,
+        issue,
+        project,
+        key: `waiting:${pid}:${waitingSince}`,
+      }),
+    ),
   ].filter(({ host }) => isHost(environment, normalizedHost(host)));
   if (supervisors.length === 0 && checks.length === 0 && failures.length === 0) return null;
 
@@ -129,14 +262,14 @@ export function FactoryHostActivityRows({
             </li>
           );
         })}
-        {checks.map(({ kind, host, issue, project, since, queue, key }) => {
+        {checks.map(({ kind, host, issue, project, since, waitMs, queue, key }) => {
           const label =
             kind === "verify"
               ? gt`Verify running`
               : kind === "landing"
                 ? gt`Landing running`
                 : gt`Landing waiting`;
-          const issueLabel = issue === null ? null : `${project ?? ""} #${issue}`.trim();
+          const target = targetLabel(project, issue);
           return (
             <li key={key}>
               <InlineButton
@@ -148,15 +281,19 @@ export function FactoryHostActivityRows({
                   />
                 }
               >
-                {issueLabel ? gt`${{ label }} · ${{ issue: issueLabel }}` : label}
+                {target ? gt`${{ label }} · ${{ issue: target }}` : label}
               </InlineButton>
               {" · "}
-              <HostActivityElapsed
-                environmentId={environment.environmentId}
-                since={Date.parse(since)}
-                kind={kind === "waiting" ? "wait" : "agent"}
-                compact
-              />
+              {since === null && waitMs != null ? (
+                <span>{formatDuration(waitMs, messages)}</span>
+              ) : (
+                <HostActivityElapsed
+                  environmentId={environment.environmentId}
+                  since={since === null ? null : Date.parse(since)}
+                  kind={kind === "waiting" ? "wait" : "agent"}
+                  compact
+                />
+              )}
               {queue ? (
                 <>
                   {" · "}
@@ -179,21 +316,33 @@ export function FactoryHostActivityRows({
         })}
         {failures.map((failure) => {
           const label = failure.kind === "verify" ? gt`Failed verify` : gt`Failed landing`;
-          const issue =
-            failure.issue === null ? null : `${failure.project ?? ""} #${failure.issue}`.trim();
+          const target = targetLabel(failure.project, failure.issue);
+          const details = [
+            failure.durationMs !== undefined ? formatDuration(failure.durationMs, messages) : null,
+            failure.failureReason,
+            failure.failedCheck,
+            failure.scope === "full"
+              ? gt`Full check`
+              : failure.scope === "delta"
+                ? gt`Changed files only`
+                : null,
+            failure.tree ? gt`tree ${{ tree: failure.tree }}` : null,
+          ].filter(Boolean);
           return (
             <li
-              key={`${failure.kind}:${failure.id ?? failure.at}:${failure.project}:${failure.issue}`}
+              className="wrap-anywhere"
+              key={`${failure.kind}:${failure.endEventId ?? failure.id ?? failure.at}:${failure.project}:${failure.issue}`}
             >
               <InlineButton
                 render={<a href={failureUrl(failure)} target="_blank" rel="noreferrer" />}
               >
-                {issue ? gt`${{ label }} · ${{ issue }}` : label}
+                {target ? gt`${{ label }} · ${{ issue: target }}` : label}
               </InlineButton>
               {" · "}
               <time dateTime={failure.at}>
                 {formatNumericDateTime(failure.at, timestampFormat)}
               </time>
+              {details.length > 0 ? <span>{` · ${details.join(" · ")}`}</span> : null}
             </li>
           );
         })}

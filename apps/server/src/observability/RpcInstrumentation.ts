@@ -110,6 +110,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverGetHostDiskDiagnostics]: "server",
   [WS_METHODS.serverGetFleetRolloutBlockers]: "server",
   [WS_METHODS.serverGetFactoryHostActivity]: "server",
+  [WS_METHODS.serverGetFactoryHostSettings]: "server",
+  [WS_METHODS.serverSetFactoryHostSetting]: "server",
   [WS_METHODS.serverGetProcessResourceHistory]: "server",
   [WS_METHODS.serverGetResourceTelemetryHistory]: "server",
   [WS_METHODS.serverRetryResourceTelemetry]: "server",

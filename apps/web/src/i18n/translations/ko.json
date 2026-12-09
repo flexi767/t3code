@@ -22092,5 +22092,12 @@
   ],
   "1cf5284b44ed8443": "통합 대기 중",
   "4592f5bad7b8382b": ["Mem ", ["used"], "/", ["total"], " GB"],
-  "68f2f1dc562851a0": [" · 부하 ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]]
+  "68f2f1dc562851a0": [" · 부하 ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]],
+  "201d23b39a70d0df": "재개",
+  "5b5d473cbbc3fa54": "드레인",
+  "8ee4ef6924205c61": "드레인 중",
+  "ef208aad1dd49602": "검증",
+  "20192c3f7ee50bc9": "전체 검사",
+  "02dbbcee8bf64156": "변경된 파일만",
+  "a3290a2f60e71ead": ["트리 ", ["tree"]]
 }

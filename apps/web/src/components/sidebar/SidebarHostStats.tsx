@@ -12,6 +12,7 @@ import type {
   FleetRolloutBlockers,
   FleetRolloutStatus,
 } from "@t3tools/contracts";
+import { formatModelSlugName } from "@t3tools/shared/model";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { ActivityIcon } from "lucide-react";
@@ -19,17 +20,34 @@ import { useState } from "react";
 
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { formatBytes } from "../../lib/formatBytes";
+import { compactSessionModel } from "../../lib/sessionLabels";
+import { shouldShowInstanceBadge } from "../../providerInstances";
 import { useThreadShells } from "../../state/entities";
 import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
-import { FactoryHostActivityRows, useFactoryHostActivity } from "./SidebarFactoryHostActivity";
+import { SessionUsageBadge } from "./SessionUsageBadge";
+import {
+  FactoryHostActivityRows,
+  type FactoryHostControls,
+  FactoryHostControlsRow,
+  useFactoryHostActivity,
+  useFactoryHostControls,
+} from "./SidebarFactoryHostActivity";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
+import type { SidebarProviderEntry } from "./SidebarThreadRow";
+
+type ProviderEntries = ReadonlyMap<string, SidebarProviderEntry>;
+export type HostProvidersByEnvironment = ReadonlyMap<string, ProviderEntries>;
+
+const emptyProviderEntries: ProviderEntries = new Map();
 
 const hostStatsOrder = new Map([
   ["m5", 0],
@@ -88,11 +106,13 @@ function ThreadActivityRow({
   environmentId,
   thread,
   blocker,
+  providerEntries,
   onNavigate,
 }: {
   environmentId: EnvironmentId;
   thread?: EnvironmentThreadShell | undefined;
   blocker?: FleetRolloutBlockers[number];
+  providerEntries: ProviderEntries | undefined;
   onNavigate: () => void;
 }) {
   const m = useMessages();
@@ -101,6 +121,13 @@ function ThreadActivityRow({
   if (threadId === undefined) return null;
   const ref = scopeThreadRef(environmentId, threadId);
   const status = thread?.runtime?.status ?? blocker?.status;
+  const selection = thread?.modelSelection;
+  const providerEntry =
+    selection && providerEntries?.get(thread?.runtime?.providerInstanceId ?? selection.instanceId);
+  const selectedModel = providerEntry?.models.find((model) => model.slug === selection?.model);
+  const modelLabel = selectedModel
+    ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
+    : selection && formatModelSlugName(selection.model);
   const phase = status && status in phases ? m(phases[status as keyof typeof phases]) : undefined;
   const workflow = thread?.workflowRun;
   const requestedOnly = blocker
@@ -115,15 +142,46 @@ function ThreadActivityRow({
   const since = timestamp ? Date.parse(timestamp) : NaN;
   return (
     <li className="min-w-0 text-xs [--inline-button-text-align:start] [--inline-button-white-space:normal]">
-      <InlineButton
-        className="max-w-full"
-        render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
-        onClick={onNavigate}
-      >
-        <span className="min-w-0 wrap-anywhere">
-          {thread?.title ?? blocker?.title ?? gt`Untitled thread`}
-        </span>
-      </InlineButton>
+      <div className="flex flex-wrap items-baseline gap-x-2">
+        <InlineButton
+          className="max-w-full"
+          render={<Link to="/$environmentId/$threadId" params={buildThreadRouteParams(ref)} />}
+          onClick={onNavigate}
+        >
+          <span className="min-w-0 wrap-anywhere">
+            {thread?.title ?? blocker?.title ?? gt`Untitled thread`}
+          </span>
+        </InlineButton>
+        {providerEntries === undefined ? null : (
+          <span className="inline-flex min-w-0 items-center gap-1 text-secondary-label">
+            <SessionUsageBadge
+              environmentId={environmentId}
+              threadId={threadId}
+              working={status === "running"}
+              showTokens={false}
+            />
+            {modelLabel ? (
+              <span className="inline-flex min-w-0 items-center">
+                {providerEntry ? (
+                  <ProviderInstanceIcon
+                    driverKind={providerEntry.driverKind}
+                    displayName={providerEntry.displayName}
+                    accentColor={providerEntry.accentColor}
+                    acpRegistryAgentId={providerEntry.acpRegistryAgentId}
+                    acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
+                    showBadge={shouldShowInstanceBadge(providerEntry, providerEntries.values())}
+                    size="compact"
+                    iconClassName="opacity-60"
+                  />
+                ) : null}
+                <span aria-label={modelLabel} className="truncate">
+                  {compactSessionModel(modelLabel)}
+                </span>
+              </span>
+            ) : null}
+          </span>
+        )}
+      </div>
       <p className="text-muted-foreground text-2xs">
         {Number.isFinite(since) ? (
           <HostActivityElapsed
@@ -168,12 +226,16 @@ function HostRow({
   stats,
   activeThreads,
   factoryActivity,
+  controls,
+  providerEntries,
   onNavigate,
 }: {
   environment: EnvironmentPresentation;
   stats: boolean;
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
   factoryActivity: FactoryHostActivity | null;
+  controls: FactoryHostControls | null;
+  providerEntries: ProviderEntries | undefined;
   onNavigate: () => void;
 }) {
   const gt = useGT();
@@ -222,6 +284,9 @@ function HostRow({
           </p>
         ) : null}
       </div>
+      {stats && connected && controls ? (
+        <FactoryHostControlsRow environment={environment} controls={controls} />
+      ) : null}
       {connected && snapshot?.rollout ? (
         <RolloutPhase environmentId={environmentId} rollout={snapshot.rollout} />
       ) : null}
@@ -243,6 +308,7 @@ function HostRow({
                 environmentId={environmentId}
                 thread={activeThreads.find(({ id }) => id === blocker.threadId)}
                 blocker={blocker}
+                providerEntries={providerEntries}
                 onNavigate={onNavigate}
               />
             ))}
@@ -256,6 +322,7 @@ function HostRow({
               key={thread.id}
               environmentId={environmentId}
               thread={thread}
+              providerEntries={providerEntries}
               onNavigate={onNavigate}
             />
           ))}
@@ -275,9 +342,11 @@ function HostRow({
 
 export function FleetHostRows({
   stats = false,
+  providersByEnvironment,
   onNavigate,
 }: {
   stats?: boolean;
+  providersByEnvironment?: HostProvidersByEnvironment;
   onNavigate: () => void;
 }) {
   const { environments: catalog } = useEnvironments();
@@ -292,6 +361,7 @@ export function FleetHostRows({
     );
   }
   const factoryActivity = useFactoryHostActivity(environments, stats);
+  const controls = useFactoryHostControls(environments, stats);
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
   for (const thread of useThreadShells(stats)) {
     if (!threadRuntimeIsActive(thread.runtime)) continue;
@@ -314,6 +384,12 @@ export function FleetHostRows({
           stats={stats}
           activeThreads={activeByHost.get(environment.environmentId) ?? []}
           factoryActivity={factoryActivity}
+          controls={controls}
+          providerEntries={
+            stats
+              ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
+              : undefined
+          }
           onNavigate={onNavigate}
         />
       ))}
@@ -321,7 +397,11 @@ export function FleetHostRows({
   );
 }
 
-export function SidebarHostStats() {
+export function SidebarHostStats({
+  providersByEnvironment,
+}: {
+  providersByEnvironment: HostProvidersByEnvironment;
+}) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -348,6 +428,7 @@ export function SidebarHostStats() {
           {open ? (
             <FleetHostRows
               stats
+              providersByEnvironment={providersByEnvironment}
               onNavigate={() => {
                 setOpen(false);
                 if (isMobile) setOpenMobile(false);

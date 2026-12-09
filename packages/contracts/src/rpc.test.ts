@@ -4,9 +4,35 @@ import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
-import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+import { FactoryHostActivity, WS_METHODS, WsRpcGroup } from "./rpc.ts";
+
+const decodeFactoryHostActivity = Schema.decodeUnknownSync(FactoryHostActivity);
 
 describe("WebSocket RPC contracts", () => {
+  it("preserves Factory failure details and queued landings without a wait timestamp", () => {
+    const at = "2026-12-09T12:25:00Z";
+    const failure = { kind: "verify", host: "r", id: "verify-1", issue: null, project: "sf", at };
+    const activity = {
+      version: 1,
+      supervisors: [],
+      waitingLandings: [
+        { host: "r", pid: 3, issue: 42, project: "caria", waitingSince: null, waitMs: 90_000 },
+      ],
+      failures: [
+        {
+          ...failure,
+          durationMs: 25_600,
+          failureReason: "test failure",
+          failedCheck: "src/a11y.test.ts",
+          tree: "53b213fbab",
+          scope: "full",
+        },
+        { ...failure, id: "verify-2" },
+      ],
+    };
+    expect(decodeFactoryHostActivity(activity)).toEqual(activity);
+  });
+
   it("only accepts asset and upload URLs on their own server routes", () => {
     const decodeAsset = Schema.decodeUnknownExit(AssetCreateUrlResult);
     const decodeUpload = Schema.decodeUnknownExit(AttachmentCreateUploadUrlResult);

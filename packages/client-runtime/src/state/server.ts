@@ -2130,6 +2130,13 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 60_000,
       refreshIntervalMs: 60_000,
     }),
+    factoryHostSettings: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:factory-host-settings",
+      tag: WS_METHODS.serverGetFactoryHostSettings,
+      idleTtlMs: 0,
+      staleTimeMs: 30_000,
+      refreshIntervalMs: 30_000,
+    }),
     hostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:host-resources",
       idleTtlMs: 0,
@@ -2565,6 +2572,10 @@ export function createServerEnvironmentAtoms<R, E>(
         mode: "singleFlight",
         key: ({ environmentId, input }) => `${environmentId}:${input.instanceId}`,
       },
+    }),
+    setFactoryHostSetting: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:set-factory-host-setting",
+      tag: WS_METHODS.serverSetFactoryHostSetting,
     }),
     signalProcess: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:signal-process",

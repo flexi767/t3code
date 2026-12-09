@@ -777,7 +777,7 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
             {
               id: "3p-weekly",
               kind: "weekly",
-              label: "Claude & GPT (shared) · Weekly",
+              label: "Claude (shared) · Weekly",
               usedPercent: 75,
             },
           ],

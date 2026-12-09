@@ -3735,6 +3735,10 @@ export const layerWsRpc = (
         [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
         [WS_METHODS.serverListTextGeneratorModels]: (input) => textGenerators.listModels(input),
         [WS_METHODS.serverPrepareTriage]: (input) => triage.prepare(input),
+        [WS_METHODS.serverGetFactoryHostSettings]: (_input) =>
+          fleetRolloutDiagnostics.factorySettings,
+        [WS_METHODS.serverSetFactoryHostSetting]: (input) =>
+          fleetRolloutDiagnostics.setFactorySetting(input),
         [WS_METHODS.serverSignalProcess]: (input) => processDiagnostics.signal(input),
         [WS_METHODS.serverReportClientActivity]: (input, metadata) =>
           Ref.update(rpcClientIds, (clientIds) => {

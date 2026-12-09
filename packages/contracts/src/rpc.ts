@@ -675,6 +675,8 @@ export const WS_METHODS = {
   serverGetProcessDiagnostics: "server.getProcessDiagnostics",
   serverGetFleetRolloutBlockers: "server.getFleetRolloutBlockers",
   serverGetFactoryHostActivity: "server.getFactoryHostActivity",
+  serverGetFactoryHostSettings: "server.getFactoryHostSettings",
+  serverSetFactoryHostSetting: "server.setFactoryHostSetting",
   serverGetHostResources: "server.getHostResources",
   serverGetHostDiskDiagnostics: "server.getHostDiskDiagnostics",
   serverGetProcessResourceHistory: "server.getProcessResourceHistory",
@@ -1316,7 +1318,8 @@ export const FactoryHostActivity = Schema.Struct({
         pid: NonNegativeInt,
         issue: Schema.NullOr(NonNegativeInt),
         project: Schema.NullOr(TrimmedNonEmptyString),
-        waitingSince: IsoDateTime,
+        waitingSince: Schema.NullOr(IsoDateTime),
+        waitMs: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
       }),
     ),
   ),
@@ -1328,6 +1331,12 @@ export const FactoryHostActivity = Schema.Struct({
       issue: Schema.NullOr(NonNegativeInt),
       project: Schema.NullOr(TrimmedNonEmptyString),
       at: IsoDateTime,
+      endEventId: Schema.optionalKey(TrimmedNonEmptyString),
+      durationMs: Schema.optionalKey(NonNegativeInt),
+      failureReason: Schema.optionalKey(TrimmedNonEmptyString),
+      failedCheck: Schema.optionalKey(TrimmedNonEmptyString),
+      tree: Schema.optionalKey(TrimmedNonEmptyString),
+      scope: Schema.optionalKey(Schema.Literals(["full", "delta"])),
     }),
   ),
 });
@@ -1336,6 +1345,31 @@ export type FactoryHostActivity = typeof FactoryHostActivity.Type;
 const WsServerGetFactoryHostActivityRpc = Rpc.make(WS_METHODS.serverGetFactoryHostActivity, {
   payload: Schema.Struct({}),
   success: Schema.NullOr(FactoryHostActivity),
+  error: EnvironmentAuthorizationError,
+});
+
+export const FactoryHostSettings = Schema.Record(
+  Schema.String,
+  Schema.Struct({ drain: Schema.Boolean, maxRuns: NonNegativeInt, verifySlots: NonNegativeInt }),
+);
+export type FactoryHostSettings = typeof FactoryHostSettings.Type;
+
+export const FactoryHostSettingInput = Schema.Struct({
+  host: TrimmedNonEmptyString,
+  setting: Schema.Literals(["drain", "maxRuns", "verifySlots"]),
+  value: Schema.Union([Schema.Boolean, NonNegativeInt]),
+});
+export type FactoryHostSettingInput = typeof FactoryHostSettingInput.Type;
+
+const WsServerGetFactoryHostSettingsRpc = Rpc.make(WS_METHODS.serverGetFactoryHostSettings, {
+  payload: Schema.Struct({}),
+  success: Schema.NullOr(FactoryHostSettings),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsServerSetFactoryHostSettingRpc = Rpc.make(WS_METHODS.serverSetFactoryHostSetting, {
+  payload: FactoryHostSettingInput,
+  success: Schema.NullOr(FactoryHostSettings),
   error: EnvironmentAuthorizationError,
 });
 
@@ -2862,6 +2896,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetProcessDiagnosticsRpc,
   WsServerGetFleetRolloutBlockersRpc,
   WsServerGetFactoryHostActivityRpc,
+  WsServerGetFactoryHostSettingsRpc,
+  WsServerSetFactoryHostSettingRpc,
   WsServerGetHostResourcesRpc,
   WsServerGetHostDiskDiagnosticsRpc,
   WsServerGetProcessResourceHistoryRpc,

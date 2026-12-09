@@ -1,4 +1,8 @@
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -7,7 +11,10 @@ import { render } from "../../../test/render";
 import { formatNumericDateTime } from "../../timestampFormat";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
-import { SidebarHostStats } from "./SidebarHostStats";
+import { SidebarHostStats, type HostProvidersByEnvironment } from "./SidebarHostStats";
+
+const setFactorySetting = vi.hoisted(() => vi.fn(async () => ({ _tag: "Success" })));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => setFactorySetting }));
 
 vi.mock("../../hooks/useNowSecond", () => ({
   useNowSecond: () => Date.parse("2026-12-03T19:17:00Z"),
@@ -36,6 +43,7 @@ vi.mock("../../state/entities", async (importOriginal) => ({
             environmentId: "s",
             id: "running",
             title: "Verify a patch",
+            modelSelection: { instanceId: "antigravity", model: "ag-current" },
             runtime: {
               status: "running",
               activeRunId: "run-2",
@@ -77,6 +85,8 @@ vi.mock("../../state/server", async (importOriginal) => {
       fleetRolloutBlockers: ({ environmentId }: { environmentId: string }) => environmentId,
       factoryHostActivity: ({ environmentId }: { environmentId: string }) =>
         environmentId === "r" ? "factory" : null,
+      factoryHostSettings: ({ environmentId }: { environmentId: string }) =>
+        environmentId === "r" ? "settings" : null,
       liveHostResources: ({ environmentId }: { environmentId: string }) =>
         environmentId === "m3"
           ? "legacy-resources"
@@ -89,6 +99,9 @@ vi.mock("../../state/server", async (importOriginal) => {
 vi.mock("../../state/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/session")>()),
   useEnvironmentScope: () => true,
+}));
+vi.mock("../../state/sessionUsage", () => ({
+  sessionUsageAtom: (environmentId: string) => `usage:${environmentId}`,
 }));
 vi.mock("../../state/query", () => ({
   useEnvironmentQuery: (source: string | null) => ({
@@ -127,68 +140,134 @@ vi.mock("../../state/query", () => ({
                   startedAt: Date.parse("2026-12-03T19:16:00Z"),
                 },
               }
-            : source === "factory"
+            : source === "settings"
               ? {
-                  version: 1,
-                  supervisors: [{ host: "s", threadId: "running" }],
-                  running: [
-                    {
-                      kind: "verify",
-                      host: "s",
-                      issue: 51,
-                      project: "caria",
-                      startedAt: "2026-12-03T19:03:00Z",
-                    },
-                    {
-                      kind: "landing",
-                      host: "r",
-                      issue: 52,
-                      project: "caria",
-                      startedAt: "2026-12-03T19:04:00Z",
-                      queue: { position: 3, enteredAt: "2026-12-03T19:06:00Z" },
-                    },
-                  ],
-                  waitingLandings: [
-                    {
-                      host: "s",
-                      pid: 3,
-                      issue: 53,
-                      project: "caria",
-                      waitingSince: "2026-12-03T19:12:00Z",
-                    },
-                  ],
-                  failures: [
-                    {
-                      kind: "verify",
-                      host: "s",
-                      id: "verify-1",
-                      issue: 42,
-                      project: "caria",
-                      at: "2026-12-03T19:02:00Z",
-                    },
-                    {
-                      kind: "landing",
-                      host: "r",
-                      id: "42-a",
-                      issue: 42,
-                      project: "sf",
-                      at: "2026-12-03T19:03:00Z",
-                    },
-                  ],
+                  m5: { drain: true, maxRuns: 6, verifySlots: 3 },
+                  r: { drain: false, maxRuns: 8, verifySlots: 3 },
                 }
-              : null,
+              : source === "factory"
+                ? {
+                    version: 1,
+                    supervisors: [{ host: "s", threadId: "running" }],
+                    running: [
+                      {
+                        kind: "verify",
+                        host: "s",
+                        issue: 51,
+                        project: "caria",
+                        startedAt: "2026-12-03T19:03:00Z",
+                      },
+                      {
+                        kind: "landing",
+                        host: "r",
+                        issue: 52,
+                        project: "caria",
+                        startedAt: "2026-12-03T19:04:00Z",
+                        queue: { position: 3, enteredAt: "2026-12-03T19:06:00Z" },
+                      },
+                    ],
+                    waitingLandings: [
+                      {
+                        host: "s",
+                        pid: 3,
+                        issue: 53,
+                        project: "caria",
+                        waitingSince: "2026-12-03T19:12:00Z",
+                      },
+                      {
+                        host: "s",
+                        pid: 4,
+                        issue: 54,
+                        project: "sf",
+                        waitingSince: null,
+                        waitMs: 90_000,
+                      },
+                    ],
+                    failures: [
+                      {
+                        kind: "verify",
+                        host: "s",
+                        id: "verify-1",
+                        issue: 42,
+                        project: "caria",
+                        at: "2026-12-03T19:02:00Z",
+                      },
+                      {
+                        kind: "landing",
+                        host: "r",
+                        id: "42-a",
+                        endEventId: "00000000-0000-4000-8000-000000000004",
+                        issue: 42,
+                        project: "sf",
+                        at: "2026-12-03T19:03:00Z",
+                        durationMs: 302_000,
+                        failureReason: "push refused",
+                      },
+                      {
+                        kind: "verify",
+                        host: "r",
+                        id: "manual-verify",
+                        issue: null,
+                        project: "sf",
+                        at: "2026-12-03T19:03:00Z",
+                        durationMs: 25_600,
+                        failureReason: "test failure",
+                        failedCheck: "src/a11y.test.ts",
+                        tree: "53b213fbab",
+                        scope: "full",
+                      },
+                    ],
+                  }
+                : source === "usage:s"
+                  ? {
+                      threadUsage: [
+                        {
+                          threadId: "running",
+                          costUsd: 12.36,
+                          unpricedRecords: 1,
+                          unsplitCostUsd: 0,
+                          totals: {
+                            uncachedInputTokens: 100,
+                            cachedInputTokens: 0,
+                            cacheCreationTokens: 0,
+                            outputTokens: 20,
+                          },
+                          categoryCostUsd: { input: 1, output: 11.36, cacheRead: 0, cacheWrite: 0 },
+                        },
+                      ],
+                    }
+                  : null,
+    dataUpdatedAt: 1,
     isPending: false,
     error: null,
+    refresh: () => {},
   }),
 }));
 
 describe("SidebarHostStats", () => {
   it("opens stats and links an exact rollout blocker back to its thread", async () => {
+    const providersByEnvironment: HostProvidersByEnvironment = new Map([
+      [
+        "s",
+        new Map([
+          [
+            "antigravity",
+            {
+              instanceId: ProviderInstanceId.make("antigravity"),
+              driverKind: ProviderDriverKind.make("antigravity"),
+              displayName: "Antigravity",
+              enabled: true,
+              models: [{ slug: "ag-current", name: "Neon", isCustom: false, capabilities: null }],
+            },
+          ],
+        ]),
+      ],
+    ]);
     await using screen = await render(
       <SharedTooltipProvider>
         <SidebarProvider>
           <SidebarMenu>
-            <SidebarHostStats />
+            <SidebarHostStats providersByEnvironment={providersByEnvironment} />
           </SidebarMenu>
         </SidebarProvider>
       </SharedTooltipProvider>,
@@ -236,6 +315,11 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Verify a patch", exact: true }))
       .toHaveAttribute("href", "/s/running");
+    const runningRow = popup.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Verify a patch", exact: true }),
+    });
+    await expect.element(runningRow.getByText("N", { exact: true })).toBeVisible();
+    await expect.element(runningRow.getByText("≥$12", { exact: true })).toBeVisible();
     const dateTime = (iso: string) =>
       formatNumericDateTime(iso, DEFAULT_CLIENT_SETTINGS.timestampFormat).replace(", ", " ");
     await expect
@@ -284,6 +368,13 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByText(`5m · waiting since ${dateTime("2026-12-03T19:12:00Z")}`))
       .toBeVisible();
+    await expect
+      .element(popup.getByRole("link", { name: "Landing running · caria #52" }))
+      .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-r");
+    const queuedLanding = popup.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Landing waiting · sf #54" }),
+    });
+    await expect.element(queuedLanding.getByText("1m 30s", { exact: true })).toBeVisible();
     await expect.element(popup.getByText("· Run run-2")).toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "Failed verify · caria #42" }))
@@ -292,7 +383,48 @@ describe("SidebarHostStats", () => {
       .element(popup.getByRole("link", { name: "Failed landing · sf #42" }))
       .toHaveAttribute(
         "href",
-        "https://sf.topkoli.com/landings?host=r&issue=42&project=sf&result=failed&landing=42-a",
+        "https://sf.topkoli.com/landings?selected=00000000-0000-4000-8000-000000000004",
       );
+    const failedLanding = popup.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Failed landing · sf #42" }),
+    });
+    const failedVerify = popup.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Failed verify · sf", exact: true }),
+    });
+    await vi.waitFor(() => {
+      const visibleText = (element: Element) =>
+        (element.textContent ?? "").replace(/\p{Cf}/gu, "").replace(/\s+/gu, " ");
+      expect(visibleText(failedLanding.element())).toContain("5m 2s · push refused");
+      expect(visibleText(failedVerify.element())).toContain(
+        "26s · test failure · src/a11y.test.ts · Full check · tree 53b213fbab",
+      );
+    });
+  });
+
+  it("drains a host and changes its agents and verifies in the Factory", async () => {
+    setFactorySetting.mockClear();
+    await using screen = await render(
+      <SharedTooltipProvider>
+        <SidebarProvider>
+          <SidebarMenu>
+            <SidebarHostStats providersByEnvironment={new Map()} />
+          </SidebarMenu>
+        </SidebarProvider>
+      </SharedTooltipProvider>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Host stats" }));
+    const popup = page.getByRole("dialog", { name: "Host stats" });
+    await expect.element(popup.getByRole("button", { name: "Resume" })).toBeVisible();
+    await userEvent.click(popup.getByRole("button", { name: "Drain" }));
+    expect(setFactorySetting).toHaveBeenLastCalledWith({
+      environmentId: "r",
+      input: { host: "r", setting: "drain", value: true },
+    });
+    await userEvent.click(popup.getByRole("combobox", { name: "Agents" }).nth(1));
+    await userEvent.click(page.getByRole("option", { name: "5", exact: true }));
+    expect(setFactorySetting).toHaveBeenLastCalledWith({
+      environmentId: "r",
+      input: { host: "r", setting: "maxRuns", value: 5 },
+    });
   });
 });

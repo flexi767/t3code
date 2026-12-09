@@ -21705,5 +21705,12 @@
   "0ba6e489a09d608c": ["队列第 ", ["position"], " 位 · ", ["duration"], " · 入队于 ", ["started"]],
   "1cf5284b44ed8443": "等待合并",
   "4592f5bad7b8382b": ["Mem ", ["used"], "/", ["total"], " GB"],
-  "68f2f1dc562851a0": [" · 负载 ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]]
+  "68f2f1dc562851a0": [" · 负载 ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]],
+  "201d23b39a70d0df": "恢复",
+  "5b5d473cbbc3fa54": "排空",
+  "8ee4ef6924205c61": "排空中",
+  "ef208aad1dd49602": "验证",
+  "20192c3f7ee50bc9": "完整检查",
+  "02dbbcee8bf64156": "仅检查变更文件",
+  "a3290a2f60e71ead": ["树 ", ["tree"]]
 }

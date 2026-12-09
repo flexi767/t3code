@@ -1,4 +1,10 @@
-import { FactoryHostActivity, FleetRolloutBlockers, FleetRolloutStatus } from "@t3tools/contracts";
+import {
+  FactoryHostActivity,
+  FactoryHostSettingInput,
+  FactoryHostSettings,
+  FleetRolloutBlockers,
+  FleetRolloutStatus,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -19,6 +25,10 @@ export class FleetRolloutDiagnostics extends Context.Service<
     readonly blockers: Effect.Effect<FleetRolloutBlockers | null>;
     readonly status: Effect.Effect<FleetRolloutStatus | undefined>;
     readonly factoryActivity: Effect.Effect<FactoryHostActivity | null>;
+    readonly factorySettings: Effect.Effect<FactoryHostSettings | null>;
+    readonly setFactorySetting: (
+      input: FactoryHostSettingInput,
+    ) => Effect.Effect<FactoryHostSettings | null>;
   }
 >()("t3/diagnostics/FleetRolloutDiagnostics") {}
 
@@ -46,6 +56,15 @@ const readFactoryActivity = HttpClient.get("http://127.0.0.1:43002/api/t3/host-a
   Effect.orElseSucceed(() => null),
   Effect.provide(FetchHttpClient.layer),
 );
+
+const CaiSettings = Schema.Struct({
+  settings: Schema.Struct({
+    drain: Schema.Record(Schema.String, Schema.Boolean),
+    maxRuns: Schema.Record(Schema.String, Schema.Number),
+    verifySlots: Schema.Record(Schema.String, Schema.Number),
+  }),
+});
+const decodeCaiSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(CaiSettings));
 
 const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
   const { dbPath } = yield* ServerConfig.ServerConfig;
@@ -103,10 +122,58 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
       : undefined;
   });
 
+  // The Factory CLI lives on R; other hosts have no `cai`, so the run fails and reads as null.
+  const caiEnv = {
+    HOME: yield* HostProcess.HomeDirectory,
+    PATH: `${yield* HostProcess.HomeDirectory}/.bun/bin:${yield* HostProcess.HomeDirectory}/.local/bin:/usr/bin:/bin`,
+  };
+  const runCai = (args: ReadonlyArray<string>) =>
+    processes.run({
+      command: "cai",
+      args,
+      env: caiEnv,
+      timeout: "15 seconds",
+      maxOutputBytes: 256 * 1024,
+    });
+
+  const factorySettings = Effect.fn("FleetRolloutDiagnostics.factorySettings")(function* () {
+    const result = yield* runCai(["settings", "--json"]);
+    if (result.code !== 0) return null;
+    const { settings } = yield* decodeCaiSettings(result.stdout);
+    return Object.fromEntries(
+      Object.keys(settings.maxRuns).map((host) => [
+        host,
+        {
+          drain: settings.drain[host] ?? false,
+          maxRuns: settings.maxRuns[host] ?? 0,
+          verifySlots: settings.verifySlots[host] ?? 1,
+        },
+      ]),
+    );
+  });
+
+  const setFactorySetting = Effect.fn("FleetRolloutDiagnostics.setFactorySetting")(
+    function* (input: FactoryHostSettingInput) {
+      if (!/^[a-z0-9-]+$/.test(input.host)) return null;
+      yield* runCai([
+        "set",
+        input.host,
+        input.setting,
+        typeof input.value === "boolean" ? (input.value ? "on" : "off") : String(input.value),
+        "--reason",
+        "T3 Code host stats",
+      ]);
+      return yield* factorySettings();
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   return FleetRolloutDiagnostics.of({
     status: status(),
     blockers: blockers().pipe(Effect.orElseSucceed(() => null)),
     factoryActivity: readFactoryActivity,
+    factorySettings: factorySettings().pipe(Effect.orElseSucceed(() => null)),
+    setFactorySetting,
   });
 });
 
