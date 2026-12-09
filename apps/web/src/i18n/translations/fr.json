@@ -23393,5 +23393,6 @@
   "ef208aad1dd49602": "Vérifications",
   "20192c3f7ee50bc9": "Vérification complète",
   "02dbbcee8bf64156": "Fichiers modifiés uniquement",
-  "a3290a2f60e71ead": ["arbre ", ["tree"]]
+  "a3290a2f60e71ead": ["arbre ", ["tree"]],
+  "e83d33987512847c": "Lit sa connexion pour demander à xAI la limite de votre forfait."
 }

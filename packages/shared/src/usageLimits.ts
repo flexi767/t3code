@@ -1,4 +1,5 @@
 import {
+  ProviderDriverKind,
   EnvironmentId,
   type ModelSelection,
   type ServerSettings,
@@ -258,6 +259,16 @@ export function collectExternalUsageLinks(
   return [...links.values()];
 }
 
+const GROK_DRIVER = ProviderDriverKind.make("grok");
+
+/** Grok runs as a plain ACP agent, but its quota belongs under Grok rather than the registry. */
+function quotaDriver(provider: ServerProvider): ServerProvider["driver"] {
+  return provider.driver === "acpRegistry" &&
+    provider.usageLimits?.windows.some((window) => window.id.startsWith("grok_"))
+    ? GROK_DRIVER
+    : provider.driver;
+}
+
 function accountKey(
   driver: ServerProvider["driver"],
   email: string | undefined,
@@ -278,7 +289,7 @@ interface AccountReport {
 }
 
 const nativeReport = (provider: ServerProvider): AccountReport => ({
-  driver: provider.driver,
+  driver: quotaDriver(provider),
   email: provider.auth.email,
   workspaceId: provider.auth.workspaceId,
   usageLimits: provider.usageLimits,
@@ -477,7 +488,7 @@ export function collectLimitAccounts(
       if (!provider.usageLimits || limitsNotice(provider.usageLimits) !== null) continue;
       merge(nativeRowKey(resolveKey, environmentId, provider), {
         key: `${environmentId}:${provider.instanceId}`,
-        driver: provider.driver,
+        driver: quotaDriver(provider),
         displayName: provider.displayName?.trim() || null,
         email: provider.auth.email,
         plan: provider.auth.label,

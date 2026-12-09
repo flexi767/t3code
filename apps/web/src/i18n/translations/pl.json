@@ -24877,5 +24877,6 @@
   "ef208aad1dd49602": "Weryfikacje",
   "20192c3f7ee50bc9": "Pełna weryfikacja",
   "02dbbcee8bf64156": "Tylko zmienione pliki",
-  "a3290a2f60e71ead": ["drzewo ", ["tree"]]
+  "a3290a2f60e71ead": ["drzewo ", ["tree"]],
+  "e83d33987512847c": "Odczytuje dane logowania, aby zapytać xAI o limit Twojego planu."
 }

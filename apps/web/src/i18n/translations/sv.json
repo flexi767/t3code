@@ -23128,5 +23128,6 @@
   "ef208aad1dd49602": "Verifieringar",
   "20192c3f7ee50bc9": "Fullständig kontroll",
   "02dbbcee8bf64156": "Endast ändrade filer",
-  "a3290a2f60e71ead": ["träd ", ["tree"]]
+  "a3290a2f60e71ead": ["träd ", ["tree"]],
+  "e83d33987512847c": "Läser inloggningen för att fråga xAI om gränsen för ditt abonnemang."
 }

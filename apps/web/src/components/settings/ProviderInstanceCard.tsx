@@ -27,7 +27,7 @@ import {
   type AcpRegistryUrlAuthAction,
   type EnvironmentId,
   type ProjectId,
-  type ProviderDriverKind,
+  ProviderDriverKind,
   type SecretReference,
   type ServerProvider,
   type ServerProviderModel,
@@ -986,9 +986,16 @@ export function ProviderInstanceCard({
     onUpdate({ ...instance, enabled: value });
   };
 
-  const readsUsage = Object.values(PROVIDER_PRESENTATION).some(
-    (presentation) => presentation.driverKind === instance.driver,
-  );
+  const commandPath = (instance.config as { commandPath?: unknown } | undefined)?.commandPath;
+  const runsGrokCli =
+    instance.driver === "acpRegistry" &&
+    typeof commandPath === "string" &&
+    /(?:^|[\\/])grok(?:\.exe)?$/i.test(commandPath);
+  const readsUsage =
+    runsGrokCli ||
+    Object.values(PROVIDER_PRESENTATION).some(
+      (presentation) => presentation.driverKind === instance.driver,
+    );
   const updateUsageAccess = (allowed: boolean) =>
     onUpdate({ ...instance, usageAccess: allowed ? "allowed" : "denied" });
 
@@ -1450,7 +1457,11 @@ export function ProviderInstanceCard({
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}
-            description={<UsageAccessReads driver={instance.driver} />}
+            description={
+              <UsageAccessReads
+                driver={runsGrokCli ? ProviderDriverKind.make("grok") : instance.driver}
+              />
+            }
             control={
               <Switch
                 checked={instance.usageAccess === "allowed"}

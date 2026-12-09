@@ -113,7 +113,7 @@ export function ProviderIcon(props: ProviderIconProps) {
         ? xaiIcon
         : props.provider === "elevenlabs"
           ? elevenLabsIcon
-          : getProviderClient(props.provider)?.icon;
+          : getProviderClient(props.provider === "grok" ? "cursor" : props.provider)?.icon;
   if (packageIcon) {
     const themeFill = (fill: { readonly light: string; readonly dark: string }) =>
       isDarkMode ? fill.dark : fill.light;
@@ -177,10 +177,16 @@ export function ProviderInstanceIcon(props: {
   readonly surfaceClassName?: string;
 }) {
   const accentColor = normalizeProviderAccentColor(props.accentColor);
+  // Grok run as a plain ACP agent still wears the Grok mark, which the cursor client carries.
+  const isGrok = props.provider === "acpRegistry" && /\bgrok\b/i.test(props.displayName);
   return (
     <View style={{ position: "relative" }}>
       <View style={{ opacity: 0.6 }}>
-        <ProviderIcon iconUrl={props.iconUrl} provider={props.provider} size={props.size} />
+        <ProviderIcon
+          iconUrl={props.iconUrl}
+          provider={isGrok ? "cursor" : props.provider}
+          size={props.size}
+        />
       </View>
       {props.showBadge ? (
         // An absolute badge alone is capped at icon width and clips initials.

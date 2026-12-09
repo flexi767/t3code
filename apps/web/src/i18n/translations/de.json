@@ -23357,5 +23357,6 @@
   "ef208aad1dd49602": "Prüfungen",
   "20192c3f7ee50bc9": "Vollständige Prüfung",
   "02dbbcee8bf64156": "Nur geänderte Dateien",
-  "a3290a2f60e71ead": ["Tree ", ["tree"]]
+  "a3290a2f60e71ead": ["Tree ", ["tree"]],
+  "e83d33987512847c": "Liest die Anmeldung, um bei xAI das Limit deines Tarifs abzufragen."
 }

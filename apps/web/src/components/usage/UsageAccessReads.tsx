@@ -11,6 +11,8 @@ export function UsageAccessReads({ driver }: { readonly driver: ProviderDriverKi
           Anthropic for your reset credits.
         </T>
       );
+    case "grok":
+      return <T>Reads its sign-in to ask xAI for your plan's limit.</T>;
     case "opencode":
       return <T>Reads its usage database, and its Go key to ask OpenCode for your Go limits.</T>;
     case "antigravity":

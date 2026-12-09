@@ -9,6 +9,8 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { AcpRegistrySettings } from "../settings.ts";
+import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
+import { isGrokCli, readGrokAccount } from "./grokUsageLimits.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import * as Clock from "effect/Clock";
@@ -24,6 +26,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as HttpClient from "effect/http/HttpClient";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
@@ -630,7 +633,9 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
     environment,
     enabled,
     config,
+    usageAccess = Effect.succeed(false),
   }) {
+    const httpClient = yield* Effect.serviceOption(HttpClient.HttpClient);
     const catalog = yield* AcpRegistrySupport.AcpRegistryCatalog;
     const runtimeCoordinator = yield* Effect.serviceOption(
       AcpRegistryRuntimeCoordinator.AcpRegistryRuntimeCoordinator,
@@ -779,6 +784,42 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         yield* coordinator.getUrlAuthAction(instanceId),
       );
     });
+    const grok = effectiveConfig.enabled && isGrokCli(effectiveConfig);
+    const grokAccount = yield* Ref.make<Partial<
+      Pick<ServerProvider, "usageLimits"> & { readonly email: string }
+    > | null>(null);
+    const refreshGrokAccount = Effect.suspend(() => {
+      if (!grok || Option.isNone(httpClient)) return Effect.void;
+      let email: string | undefined;
+      return withUsageAccess(
+        usageAccess,
+        readGrokAccount(processEnvironment).pipe(
+          Effect.map((account) => {
+            email = account.email;
+            return account.usageLimits;
+          }),
+        ),
+      ).pipe(
+        Effect.flatMap((usageLimits) =>
+          Ref.set(grokAccount, { usageLimits, ...(email ? { email } : {}) }),
+        ),
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.provideService(HttpClient.HttpClient, httpClient.value),
+      );
+    });
+    const withGrokAccount = (provider: ServerProvider) =>
+      Ref.get(grokAccount).pipe(
+        Effect.map((account): ServerProvider =>
+          account?.usageLimits
+            ? {
+                ...provider,
+                usageLimits: account.usageLimits,
+                auth: account.email ? { ...provider.auth, email: account.email } : provider.auth,
+              }
+            : provider,
+        ),
+      );
     // A local executable's version comes only from probing it, so readiness checks reuse the last report.
     const reportedLocalVersion = yield* Ref.make<string | null>(null);
     const checkProvider = checkAcpRegistryProviderReadiness(readinessInput).pipe(
@@ -793,6 +834,8 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
         ),
       ),
       Effect.flatMap(withLiveRuntimeState),
+      Effect.tap(() => refreshGrokAccount),
+      Effect.flatMap(withGrokAccount),
     );
     const modelsToDiscover = Effect.fn("AcpRegistryDriver.modelsToDiscover")(function* (
       provider: ServerProvider,
@@ -1063,7 +1106,7 @@ export const AcpRegistryDriver: ProviderDriver<AcpRegistrySettings, AcpRegistryD
                   }
                 }
               }
-              yield* publishSnapshot(yield* withLiveRuntimeState(provider));
+              yield* publishSnapshot(yield* withGrokAccount(yield* withLiveRuntimeState(provider)));
             }),
           );
         const enrichment = enrichProviderCached(targetSnapshot, publishEnriched);
