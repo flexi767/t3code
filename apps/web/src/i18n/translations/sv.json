@@ -9692,6 +9692,7 @@
     },
     " med en prompt i inmatningsfältet för att lägga undan den."
   ],
+  "c375e123f19c3f47": "Avbruten sändning",
   "07937f191225f79b": [
     [
       "count",
@@ -11196,6 +11197,7 @@
     ]
   ],
   "9148aa99d92e4736": "Det gick inte att återställa trådens tillstånd.",
+  "0ffabc138dac2a88": "Meddelandet kan försvinna om appen startar om medan det skickas.",
   "c1432981b7df3abf": ["Leverantören för ", ["model"], " är inte tillgänglig."],
   "bce2fc5cb332bb18": ["Bilagan '", ["name"], "' kunde inte laddas upp."],
   "bb01141792e41958": "Kunde inte läsa in det citerade svaret",
@@ -11445,6 +11447,7 @@
     ["names"],
     ": undanlagda filer behålls i 24 timmar och den här uppladdningen har gått ut. Bifoga filen igen."
   ],
+  "0c9f9e3c86db1484": ["Bifoga filerna på nytt innan du skickar: ", ["names"], "."],
   "742ce4cd7cd769fd": "Vissa bilagor återställdes inte",
   "6ca648b265e746d8": "Den undanlagda prompten kan komma tillbaka",
   "989a6088ad746efc": "Webbläsarens lagring avvisade raderingen, så prompten kan dyka upp igen efter en omladdning.",

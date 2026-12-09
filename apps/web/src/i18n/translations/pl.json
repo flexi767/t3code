@@ -10711,6 +10711,7 @@
     },
     " z promptem w kompozytorze, aby go odłożyć."
   ],
+  "c375e123f19c3f47": "Przerwane wysyłanie",
   "07937f191225f79b": [
     [
       "count",
@@ -12240,6 +12241,7 @@
     ]
   ],
   "9148aa99d92e4736": "Nie udało się przywrócić stanu wątku.",
+  "0ffabc138dac2a88": "Ta wiadomość może zostać utracona, jeśli aplikacja uruchomi się ponownie podczas wysyłania.",
   "c1432981b7df3abf": ["Dostawca dla ", ["model"], " jest niedostępny."],
   "bce2fc5cb332bb18": ["Nie udało się przesłać załącznika '", ["name"], "'."],
   "bb01141792e41958": "Nie udało się wczytać cytowanej odpowiedzi",
@@ -12514,6 +12516,7 @@
     ["names"],
     ": odłożone pliki są przechowywane 24 godziny i to przesłanie wygasło. Załącz plik ponownie."
   ],
+  "0c9f9e3c86db1484": ["Przed wysłaniem załącz ponownie te pliki: ", ["names"], "."],
   "742ce4cd7cd769fd": "Część załączników nie została przywrócona",
   "6ca648b265e746d8": "Wpis w schowku może wrócić",
   "989a6088ad746efc": "Pamięć przeglądarki odrzuciła usunięcie, więc ten prompt może ponownie się pojawić po odświeżeniu.",

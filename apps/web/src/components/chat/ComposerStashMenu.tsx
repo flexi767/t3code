@@ -317,6 +317,11 @@ export const ComposerStashMenu = memo(function ComposerStashMenu(props: {
                     </button>
                   </ComposerBanner.Content>
                   <ComposerBanner.Actions>
+                    {entry.interruptedSend ? (
+                      <span className="shrink-0 text-muted-foreground">
+                        <T>Interrupted send</T>
+                      </span>
+                    ) : null}
                     {entry.pendingImageCount ? (
                       <span className="shrink-0 text-muted-foreground">
                         {gt`${plural(

@@ -9581,6 +9581,7 @@
     },
     " with a prompt in the composer to stash it."
   ],
+  "c375e123f19c3f47": "Interrupted send",
   "07937f191225f79b": [
     [
       "count",
@@ -11070,6 +11071,7 @@
     ]
   ],
   "9148aa99d92e4736": "Failed to revert thread state.",
+  "0ffabc138dac2a88": "This prompt may be lost if the app restarts while sending.",
   "c1432981b7df3abf": ["Provider for ", ["model"], " is unavailable."],
   "bce2fc5cb332bb18": ["Attachment '", ["name"], "' failed to upload."],
   "bb01141792e41958": "Could not load the cited response",
@@ -11311,6 +11313,7 @@
     ["names"],
     ": stashed files are kept for 24 hours and this upload expired. Attach the file again."
   ],
+  "0c9f9e3c86db1484": ["Attach these files again before sending: ", ["names"], "."],
   "742ce4cd7cd769fd": "Some attachments were not restored",
   "6ca648b265e746d8": "Stash entry may come back",
   "989a6088ad746efc": "Browser storage rejected the delete, so this prompt could reappear after a reload.",

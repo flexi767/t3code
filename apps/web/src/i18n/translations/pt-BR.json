@@ -9776,6 +9776,7 @@
     },
     " com um prompt no editor de mensagens para guardá-lo."
   ],
+  "c375e123f19c3f47": "Envio interrompido",
   "07937f191225f79b": [
     [
       "count",
@@ -11271,6 +11272,7 @@
     ]
   ],
   "9148aa99d92e4736": "Falha ao reverter o estado da thread.",
+  "0ffabc138dac2a88": "Esta mensagem pode ser perdida se o aplicativo reiniciar durante o envio.",
   "c1432981b7df3abf": ["O provedor de ", ["model"], " não está disponível."],
   "bce2fc5cb332bb18": ["Falha ao enviar o anexo '", ["name"], "'."],
   "bb01141792e41958": "Não foi possível carregar a resposta citada",
@@ -11521,6 +11523,7 @@
     ["names"],
     ": os arquivos guardados são mantidos por 24 horas e este upload expirou. Anexe o arquivo novamente."
   ],
+  "0c9f9e3c86db1484": ["Anexe estes arquivos novamente antes de enviar: ", ["names"], "."],
   "742ce4cd7cd769fd": "Alguns anexos não foram restaurados",
   "6ca648b265e746d8": "O item guardado pode voltar",
   "989a6088ad746efc": "O armazenamento do navegador rejeitou a exclusão, então este prompt pode reaparecer após recarregar.",
