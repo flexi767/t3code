@@ -144,6 +144,7 @@ export const HostResourcesSnapshot = Schema.Struct({
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   cpuLoadAverage: Schema.optionalKey(
     Schema.Struct({
+      oneMinute: Schema.optionalKey(Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0))),
       fiveMinutes: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
       fifteenMinutes: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
     }),

@@ -19,6 +19,7 @@ vi.mock("../../state/environments", () => ({
       { environmentId: "r", label: "R", connection: { phase: "connected" } },
       { environmentId: "s", label: "S", connection: { phase: "connected" } },
       { environmentId: "k", label: "K", connection: { phase: "offline" } },
+      { environmentId: "r2", label: "R2", connection: { phase: "connected" } },
       { environmentId: "j", label: "J", connection: { phase: "offline" } },
       { environmentId: "m3", label: "M3", connection: { phase: "connected" } },
       { environmentId: "m5", label: "M5", connection: { phase: "connected" } },
@@ -77,7 +78,11 @@ vi.mock("../../state/server", async (importOriginal) => {
       factoryHostActivity: ({ environmentId }: { environmentId: string }) =>
         environmentId === "r" ? "factory" : null,
       liveHostResources: ({ environmentId }: { environmentId: string }) =>
-        environmentId === "m3" ? "legacy-resources" : "resources",
+        environmentId === "m3"
+          ? "legacy-resources"
+          : environmentId === "r"
+            ? "resources-5-15"
+            : "resources",
     },
   };
 });
@@ -101,15 +106,21 @@ vi.mock("../../state/query", () => ({
           ]
         : source === "s"
           ? []
-          : source === "resources" || source === "legacy-resources"
+          : source === "resources" || source === "resources-5-15" || source === "legacy-resources"
             ? {
                 totalMemoryBytes: 16 * 1024 ** 3,
                 availableMemoryBytes: 10 * 1024 ** 3,
                 cpuUtilization: 0.21,
                 diskFreeBytes: 100 * 1024 ** 3,
-                ...(source === "resources"
-                  ? { cpuLoadAverage: { fiveMinutes: 2.5, fifteenMinutes: 1.75 } }
-                  : {}),
+                ...(source === "legacy-resources"
+                  ? {}
+                  : {
+                      cpuLoadAverage: {
+                        ...(source === "resources" ? { oneMinute: 3.25 } : {}),
+                        fiveMinutes: 2.5,
+                        fifteenMinutes: 1.75,
+                      },
+                    }),
                 rollout: {
                   version: "1.2.3-preview.20261205.5",
                   phase: "verifying",
@@ -126,7 +137,24 @@ vi.mock("../../state/query", () => ({
                       host: "s",
                       issue: 51,
                       project: "caria",
-                      startedAt: "2026-12-03T19:02:00Z",
+                      startedAt: "2026-12-03T19:03:00Z",
+                    },
+                    {
+                      kind: "landing",
+                      host: "r",
+                      issue: 52,
+                      project: "caria",
+                      startedAt: "2026-12-03T19:04:00Z",
+                      queue: { position: 3, enteredAt: "2026-12-03T19:06:00Z" },
+                    },
+                  ],
+                  waitingLandings: [
+                    {
+                      host: "s",
+                      pid: 3,
+                      issue: 53,
+                      project: "caria",
+                      waitingSince: "2026-12-03T19:12:00Z",
                     },
                   ],
                   failures: [
@@ -173,7 +201,7 @@ describe("SidebarHostStats", () => {
           .getByRole("heading", { level: 3 })
           .elements()
           .map((row) => row.textContent),
-      ).toEqual(["M5", "M3", "R", "S", "K"]);
+      ).toEqual(["M5", "M3", "R", "S", "R2", "K"]);
     });
     await expect.element(popup.getByText("Fleet update blocked by one turn")).toBeVisible();
     await expect.element(popup.getByText(/Waiting for your input/)).toBeVisible();
@@ -191,12 +219,15 @@ describe("SidebarHostStats", () => {
       .element(popup.getByRole("link", { name: "R", exact: true }))
       .toHaveAttribute("href", "/settings/diagnostics?machine=r");
     await expect
-      .element(popup.getByText("Mem 6.0 of 16.0 GB · 21% CPU · 100 GB disk free", { exact: true }))
+      .element(popup.getByRole("link", { name: "R2", exact: true }))
+      .toHaveAttribute("href", "/settings/diagnostics?machine=r2");
+    await expect
+      .element(popup.getByText("Mem 6.0/16.0 GB · 21% CPU · 100 GB disk free", { exact: true }))
       .toBeVisible();
     await expect
       .element(
         popup
-          .getByText("Mem 6.0 of 16.0 GB · 21% CPU · 100 GB disk free · Load 5m 2.50 / 15m 1.75", {
+          .getByText("Mem 6.0/16.0 GB · 21% CPU · Load 3.25 / 2.50 / 1.75 · 100 GB disk free", {
             exact: true,
           })
           .first(),
@@ -205,7 +236,11 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Verify a patch", exact: true }))
       .toHaveAttribute("href", "/s/running");
-    await expect.element(popup.getByText(/^Running 15m · Started /)).toBeVisible();
+    const dateTime = (iso: string) =>
+      formatNumericDateTime(iso, DEFAULT_CLIENT_SETTINGS.timestampFormat).replace(", ", " ");
+    await expect
+      .element(popup.getByText(`15m · started ${dateTime("2026-12-03T19:02:00Z")}`))
+      .toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "CI · Verify" }))
       .toHaveAttribute("href", "/workflows?env=r&run=workflow-1");
@@ -225,6 +260,30 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Verify running · caria #51" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-s");
+    await expect
+      .element(
+        popup.getByText("Mem 6.0/16.0 GB · 21% CPU · Load – / 2.50 / 1.75 · 100 GB disk free"),
+      )
+      .toBeVisible();
+    await expect
+      .element(popup.getByText(`14m · started ${dateTime("2026-12-03T19:03:00Z")}`))
+      .toBeVisible();
+    await expect
+      .element(popup.getByText(`13m · started ${dateTime("2026-12-03T19:04:00Z")}`))
+      .toBeVisible();
+    await expect
+      .element(
+        popup.getByRole("link", {
+          name: `Queue #3 · 11m · in line since ${dateTime("2026-12-03T19:06:00Z")}`,
+        }),
+      )
+      .toHaveAttribute("href", "https://sf.topkoli.com/queue");
+    await expect
+      .element(popup.getByRole("link", { name: "Landing waiting · caria #53" }))
+      .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-s");
+    await expect
+      .element(popup.getByText(`5m · waiting since ${dateTime("2026-12-03T19:12:00Z")}`))
+      .toBeVisible();
     await expect.element(popup.getByText("· Run run-2")).toBeVisible();
     await expect
       .element(popup.getByRole("link", { name: "Failed verify · caria #42" }))

@@ -10,7 +10,7 @@ revisions live in `~/.t3/ui/<desktop-version>/revision.json`, independently of t
 server version. Previous entry pages are kept in `~/.t3/ui/<desktop-version>/backups`.
 Delete `~/.t3/ui/<desktop-version>/client` and reload to return to the bundled UI.
 
-M5 runs the signed desktop app. M3, K, S and R run managed server services.
+M5 runs the signed desktop app. M3, K, S, R and R2 run managed server services.
 The desktop's SSH runner needs the same private CLI version on each environment.
 
 Install the `x86_64-unknown-linux-musl` Rust target on M5 with
@@ -81,7 +81,7 @@ cancellation releases the holds. A switch already in progress finishes its
 verification or rollback. Use `fleet-verify --version VERSION` to check the
 running CLI, server, SSH runner and M5 app.
 
-`T3CODE_FLEET_SKIP_M3=1`, `T3CODE_FLEET_SKIP_K=1` or `T3CODE_FLEET_SKIP_R=1`
+`T3CODE_FLEET_SKIP_M3=1`, `T3CODE_FLEET_SKIP_K=1`, `T3CODE_FLEET_SKIP_R=1` or `T3CODE_FLEET_SKIP_R2=1`
 excludes that host from a rollout. Use `T3CODE_FLEET_M3_SSH_HOST` to select
 an alternate M3 SSH alias that resolves on R. The desktop needs the matching
 CLI on any skipped environment before it can connect over SSH.

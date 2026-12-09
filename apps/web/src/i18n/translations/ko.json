@@ -22065,7 +22065,6 @@
   "3c7919e98a994132": [["version"], " · ", ["phase"], " ", ["elapsed"]],
   "46665c99710d7043": [["workflow"], " · ", ["step"]],
   "c4955b010c0c6a0a": "Disconnected",
-  "29afa7240ba65895": ["Mem ", ["used"], " of ", ["total"], " GB"],
   "ec5dabd04662d08d": [" · ", ["busy"], "% CPU"],
   "4f50fe32dad5cbb4": [" · ", ["free"], " disk free"],
   "07a40a5bb2de2e96": [
@@ -22081,5 +22080,17 @@
   "b18e251899bbfe2b": "Host stats",
   "78612fe3d5367a0b": "No hosts connected",
   "566dbe73a6fbbb3f": "Host stats",
-  "0f3fc0ca60b0c45c": [" · 부하 5분 ", ["loadFive"], " / 15분 ", ["loadFifteen"]]
+  "1523ae6af6c794b3": [["duration"], " · 대기 시작 ", ["started"]],
+  "346719d8416a403c": [["duration"], " · 시작 ", ["started"]],
+  "0ba6e489a09d608c": [
+    "대기열 순번 ",
+    ["position"],
+    " · ",
+    ["duration"],
+    " · 대기열 등록 ",
+    ["started"]
+  ],
+  "1cf5284b44ed8443": "통합 대기 중",
+  "4592f5bad7b8382b": ["Mem ", ["used"], "/", ["total"], " GB"],
+  "68f2f1dc562851a0": [" · 부하 ", ["loadOne"], " / ", ["loadFive"], " / ", ["loadFifteen"]]
 }

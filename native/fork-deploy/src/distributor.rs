@@ -22,10 +22,11 @@ const LINUX_HELPER: &str = "helper-linux-x64";
 const MAC_RUNTIME: &str = "fleet-darwin-arm64.tar";
 const LINUX_RUNTIME: &str = "fleet-linux-x64.tar";
 const M3_ROUTE: &str = "T3CODE_FLEET_M3_SSH_HOST";
-const HOSTS: [(&str, &str); 5] = [
+const HOSTS: [(&str, &str); 6] = [
     ("s", ""),
     ("k", "T3CODE_FLEET_SKIP_K"),
     ("r", "T3CODE_FLEET_SKIP_R"),
+    ("r2", "T3CODE_FLEET_SKIP_R2"),
     ("m3", "T3CODE_FLEET_SKIP_M3"),
     ("m5", ""),
 ];

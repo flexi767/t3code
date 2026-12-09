@@ -12,6 +12,7 @@ import { useEnvironmentScope } from "../../state/session";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatNumericDateTime } from "../../timestampFormat";
 import { InlineButton } from "../ui/button";
+import { HostActivityElapsed } from "./SidebarHostPressureWarning";
 
 const FACTORY_DASHBOARD = "https://sf.topkoli.com";
 const normalizedHost = (name: string) => name.trim().toLowerCase();
@@ -76,10 +77,27 @@ export function FactoryHostActivityRows({
   const failures = activity.failures.filter(({ host }) =>
     isHost(environment, normalizedHost(host)),
   );
-  const running = (activity.running ?? []).filter(({ host }) =>
-    isHost(environment, normalizedHost(host)),
-  );
-  if (supervisors.length === 0 && running.length === 0 && failures.length === 0) return null;
+  const checks = [
+    ...(activity.running ?? []).map(({ kind, startedAt, host, issue, project, queue }) => ({
+      kind,
+      since: startedAt,
+      queue,
+      host,
+      issue,
+      project,
+      key: `${kind}:${startedAt}:${project}:${issue}`,
+    })),
+    ...(activity.waitingLandings ?? []).map(({ waitingSince, host, pid, issue, project }) => ({
+      kind: "waiting" as const,
+      since: waitingSince,
+      queue: undefined,
+      host,
+      issue,
+      project,
+      key: `waiting:${pid}:${waitingSince}`,
+    })),
+  ].filter(({ host }) => isHost(environment, normalizedHost(host)));
+  if (supervisors.length === 0 && checks.length === 0 && failures.length === 0) return null;
 
   return (
     <div className="text-muted-foreground text-2xs">
@@ -111,11 +129,16 @@ export function FactoryHostActivityRows({
             </li>
           );
         })}
-        {running.map(({ kind, host, issue, project, startedAt }) => {
-          const label = kind === "verify" ? gt`Verify running` : gt`Landing running`;
+        {checks.map(({ kind, host, issue, project, since, queue, key }) => {
+          const label =
+            kind === "verify"
+              ? gt`Verify running`
+              : kind === "landing"
+                ? gt`Landing running`
+                : gt`Landing waiting`;
           const issueLabel = issue === null ? null : `${project ?? ""} #${issue}`.trim();
           return (
-            <li key={`${kind}:${startedAt}:${project}:${issue}`}>
+            <li key={key}>
               <InlineButton
                 render={
                   <a
@@ -128,7 +151,29 @@ export function FactoryHostActivityRows({
                 {issueLabel ? gt`${{ label }} · ${{ issue: issueLabel }}` : label}
               </InlineButton>
               {" · "}
-              <time dateTime={startedAt}>{formatNumericDateTime(startedAt, timestampFormat)}</time>
+              <HostActivityElapsed
+                environmentId={environment.environmentId}
+                since={Date.parse(since)}
+                kind={kind === "waiting" ? "wait" : "agent"}
+                compact
+              />
+              {queue ? (
+                <>
+                  {" · "}
+                  <InlineButton
+                    render={
+                      <a href={`${FACTORY_DASHBOARD}/queue`} target="_blank" rel="noreferrer" />
+                    }
+                  >
+                    <HostActivityElapsed
+                      environmentId={environment.environmentId}
+                      since={Date.parse(queue.enteredAt)}
+                      kind="wait"
+                      queuePosition={queue.position}
+                    />
+                  </InlineButton>
+                </>
+              ) : null}
             </li>
           );
         })}

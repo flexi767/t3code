@@ -214,7 +214,9 @@ function pressureMeasurements(gt: GT, kind: HostPressureKind, pressure: HostPres
 export function HostActivityElapsed(props: {
   readonly environmentId: EnvironmentId;
   readonly since: number | null;
-  readonly kind: "pressure" | "agent" | "request";
+  readonly kind: "pressure" | "agent" | "request" | "wait";
+  readonly compact?: boolean;
+  readonly queuePosition?: number;
   readonly phase?: string | undefined;
 }) {
   const gt = useGT();
@@ -222,13 +224,30 @@ export function HostActivityElapsed(props: {
   const messages = useMessages();
   const now = useNowSecond();
   const since = props.since;
-  if (since === null) return <T>Start time unavailable</T>;
+  if (since === null || !Number.isFinite(since)) return <T>Start time unavailable</T>;
   const dateTime = new Date(since).toISOString();
   const started = formatNumericDateTime(dateTime, timestampFormat);
   const duration = formatWorkingDurationLabel(
     toServerClock(props.environmentId, now) - since,
     messages,
   );
+  if (props.queuePosition !== undefined) {
+    return (
+      <time dateTime={dateTime}>
+        {gt`Queue #${{ position: props.queuePosition }} · ${{ duration }} · in line since ${{ started: started.replace(", ", " ") }}`}
+      </time>
+    );
+  }
+  if (props.kind === "wait" || props.compact) {
+    const compactStart = started.replace(", ", " ");
+    return (
+      <time dateTime={dateTime}>
+        {props.kind === "wait"
+          ? gt`${{ duration }} · waiting since ${{ started: compactStart }}`
+          : gt`${{ duration }} · started ${{ started: compactStart }}`}
+      </time>
+    );
+  }
   if (props.phase !== undefined) {
     const phase = props.phase;
     const compactStart = started.replace(", ", " ");

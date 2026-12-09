@@ -1303,6 +1303,20 @@ export const FactoryHostActivity = Schema.Struct({
         issue: Schema.NullOr(NonNegativeInt),
         project: Schema.NullOr(TrimmedNonEmptyString),
         startedAt: IsoDateTime,
+        queue: Schema.optionalKey(
+          Schema.Struct({ position: NonNegativeInt, enteredAt: IsoDateTime }),
+        ),
+      }),
+    ),
+  ),
+  waitingLandings: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        host: TrimmedNonEmptyString,
+        pid: NonNegativeInt,
+        issue: Schema.NullOr(NonNegativeInt),
+        project: Schema.NullOr(TrimmedNonEmptyString),
+        waitingSince: IsoDateTime,
       }),
     ),
   ),

@@ -36,6 +36,7 @@ const hostStatsOrder = new Map([
   ["m3", 1],
   ["r", 2],
   ["s", 3],
+  ["r2", 4],
 ]);
 
 const reasons = {
@@ -130,6 +131,7 @@ function ThreadActivityRow({
             since={since}
             kind={requestedOnly ? "request" : "agent"}
             phase={phase}
+            compact={status === "running"}
           />
         ) : (
           phase
@@ -207,16 +209,16 @@ function HostRow({
           <span className="text-2xs text-muted-foreground">{gt`Disconnected`}</span>
         ) : snapshot !== null ? (
           <p className="text-2xs text-muted-foreground">
-            {gt`Mem ${{ used: ((snapshot.totalMemoryBytes - snapshot.availableMemoryBytes) / 1024 ** 3).toFixed(1) }} of ${{ total: (snapshot.totalMemoryBytes / 1024 ** 3).toFixed(1) }} GB`}
+            {gt`Mem ${{ used: ((snapshot.totalMemoryBytes - snapshot.availableMemoryBytes) / 1024 ** 3).toFixed(1) }}/${{ total: (snapshot.totalMemoryBytes / 1024 ** 3).toFixed(1) }} GB`}
             {snapshot.cpuUtilization === null
               ? null
               : gt` · ${{ busy: Math.round(snapshot.cpuUtilization * 100) }}% CPU`}
+            {snapshot.cpuLoadAverage === undefined
+              ? null
+              : gt` · Load ${{ loadOne: snapshot.cpuLoadAverage.oneMinute?.toFixed(2) ?? "–" }} / ${{ loadFive: snapshot.cpuLoadAverage.fiveMinutes.toFixed(2) }} / ${{ loadFifteen: snapshot.cpuLoadAverage.fifteenMinutes.toFixed(2) }}`}
             {snapshot.diskFreeBytes == null
               ? null
               : gt` · ${{ free: formatBytes(snapshot.diskFreeBytes) }} disk free`}
-            {snapshot.cpuLoadAverage === undefined
-              ? null
-              : gt` · Load 5m ${{ loadFive: snapshot.cpuLoadAverage.fiveMinutes.toFixed(2) }} / 15m ${{ loadFifteen: snapshot.cpuLoadAverage.fifteenMinutes.toFixed(2) }}`}
           </p>
         ) : null}
       </div>

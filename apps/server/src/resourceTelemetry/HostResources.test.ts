@@ -176,6 +176,7 @@ describe("HostResources.layer", () => {
     const reads = new Map<string, number>();
     return Effect.gen(function* () {
       setup();
+      host.load = 3.25;
       host.loadFive = 2.5;
       host.loadFifteen = 1.75;
       const resources = yield* HostResources.HostResources;
@@ -184,6 +185,7 @@ describe("HostResources.layer", () => {
       const observation = yield* Fiber.join(request);
       expect(observation.resources.totalMemoryBytes).toBe(GiB);
       expect(observation.resources).toHaveProperty("cpuLoadAverage", {
+        oneMinute: 3.25,
         fiveMinutes: 2.5,
         fifteenMinutes: 1.75,
       });

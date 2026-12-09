@@ -1120,8 +1120,14 @@ const make = Effect.fn("makeHostResources")(function* () {
       resources: {
         sampledAt: yield* Clock.currentTimeMillis,
         cpuUtilization,
-        ...(loadFive !== undefined && loadFifteen !== undefined
-          ? { cpuLoadAverage: { fiveMinutes: loadFive, fifteenMinutes: loadFifteen } }
+        ...(loadOne !== undefined && loadFive !== undefined && loadFifteen !== undefined
+          ? {
+              cpuLoadAverage: {
+                oneMinute: loadOne,
+                fiveMinutes: loadFive,
+                fifteenMinutes: loadFifteen,
+              },
+            }
           : {}),
         cpuCount,
         availableMemoryBytes: Math.min(totalMemoryBytes, Math.max(0, availableMemoryBytes)),
