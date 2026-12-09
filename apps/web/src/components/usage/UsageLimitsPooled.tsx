@@ -37,7 +37,7 @@ import { providerClients } from "../settings/providerDriverMeta";
 import { RedactedSensitiveText } from "../settings/RedactedSensitiveText";
 import { Button } from "../ui/button";
 import { OpenAI } from "../Icons";
-import { Alert, AlertTitle } from "../ui/alert";
+import { Alert, AlertAction, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
 import {
@@ -48,6 +48,8 @@ import {
   formatResetsIn,
   resetCreditChoices,
 } from "@t3tools/shared/usageLimitsCopy";
+import { ProviderDriverKind } from "@t3tools/contracts";
+import { UsageAccessDialog, type UsageAccessPrompt } from "./UsageAccessDialog";
 
 function accountInitials(email: string): string {
   const [local = "", domain = ""] = email.split("@");
@@ -741,7 +743,23 @@ export function UsageLimitsPooled({
   const m = useMessages();
   const [segmentPopover] = useState(() => PopoverCreateHandle<SegmentPayload>());
   const segmentPopoverActions = useRef<PopoverPrimitive.Root.Actions | null>(null);
-  const pools = collectLimitPools(collectLimitAccounts(presentations, now), now);
+  const pools = collectLimitPools(collectLimitAccounts(presentations, now), now).toSorted(
+    (left, right) => Number(left.driver === "opencode") - Number(right.driver === "opencode"),
+  );
+  // The Usage page's own question never lists ACP agents such as Grok, so ask from the notice.
+  const accessPrompts = [...presentations].flatMap(([environmentId, presentation]) =>
+    (presentation.serverConfig?.providers ?? [])
+      .filter((provider) => provider.enabled && provider.usageLimits?.needsUsageAccess)
+      .map((provider): UsageAccessPrompt => ({
+        environmentId,
+        environmentLabel: presentation.entry.target.label,
+        instanceId: provider.instanceId,
+        driver:
+          provider.driver === "acpRegistry" && /\bgrok\b/i.test(provider.displayName ?? "")
+            ? ProviderDriverKind.make("grok")
+            : provider.driver,
+      })),
+  );
   const quotaSources = collectHttpQuotaSources(presentations);
   const notices = collectLimitNotices(presentations, m, now);
   const externalLinks = collectExternalUsageLinks(presentations, m);
@@ -836,12 +854,19 @@ export function UsageLimitsPooled({
           </Button>
         </section>
       ))}
-      <LimitNotices notices={notices} />
+      <LimitNotices notices={notices} accessPrompts={accessPrompts} />
     </div>
   );
 }
 
-function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
+function LimitNotices({
+  notices,
+  accessPrompts,
+}: {
+  readonly notices: readonly string[];
+  readonly accessPrompts: readonly UsageAccessPrompt[];
+}) {
+  const [asking, setAsking] = useState(false);
   if (notices.length === 0) return null;
   return (
     <Alert variant="warning" controlAlignment="first-line">
@@ -851,6 +876,14 @@ function LimitNotices({ notices }: { readonly notices: readonly string[] }) {
           {notice}
         </AlertTitle>
       ))}
+      {accessPrompts.length > 0 ? (
+        <AlertAction>
+          <Button size="xs" variant="outline" onClick={() => setAsking(true)}>
+            <T>Allow</T>
+          </Button>
+        </AlertAction>
+      ) : null}
+      {asking ? <UsageAccessDialog prompts={accessPrompts} onOpenChange={setAsking} /> : null}
     </Alert>
   );
 }
