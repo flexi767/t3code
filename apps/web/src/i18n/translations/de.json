@@ -9826,6 +9826,7 @@
     },
     " mit einem Prompt im Eingabefeld, um ihn abzulegen."
   ],
+  "c375e123f19c3f47": "Unterbrochener Versand",
   "07937f191225f79b": [
     [
       "count",
@@ -11366,6 +11367,7 @@
     ]
   ],
   "9148aa99d92e4736": "Thread-Zustand konnte nicht zurückgesetzt werden.",
+  "0ffabc138dac2a88": "Dieser Prompt kann verloren gehen, wenn die App während des Sendens neu startet.",
   "c1432981b7df3abf": ["Der Anbieter für ", ["model"], " ist nicht verfügbar."],
   "bce2fc5cb332bb18": ["Anhang '", ["name"], "' konnte nicht hochgeladen werden."],
   "bb01141792e41958": "Die zitierte Antwort konnte nicht geladen werden",
@@ -11614,6 +11616,7 @@
     ["names"],
     ": Abgelegte Dateien werden 24 Stunden lang aufbewahrt, und dieser Upload ist abgelaufen. Hänge die Datei erneut an."
   ],
+  "0c9f9e3c86db1484": ["Hänge diese Dateien vor dem Senden erneut an: ", ["names"], "."],
   "742ce4cd7cd769fd": "Einige Anhänge wurden nicht wiederhergestellt",
   "6ca648b265e746d8": "Ablage-Eintrag kommt möglicherweise zurück",
   "989a6088ad746efc": "Der Browserspeicher hat das Löschen abgelehnt, daher könnte dieser Prompt nach dem Neuladen wieder erscheinen.",

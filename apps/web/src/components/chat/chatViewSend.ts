@@ -20,6 +20,7 @@ import { m } from "../../i18n/messages";
 import { readLocalApi } from "../../localApi";
 import {
   getUploadedAttachments,
+  readAttachmentUpload,
   refreshExpiredAttachmentUploads,
 } from "../../lib/attachmentUploadQueue";
 import { findRevertCheckpoint } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -31,10 +32,14 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type ComposerThreadTarget,
+  type PersistedComposerFileAttachment,
   useComposerDraftStore,
   DraftId,
 } from "../../composerDraftStore";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
+import {
+  ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+  toKindScopedComposerContextId,
+} from "@t3tools/shared/composerContextReferences";
 import { createModelSelection } from "@t3tools/shared/model";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { getComposerPromptInjectionState, getComposerProviderState } from "./composerProviderState";
@@ -50,7 +55,16 @@ import {
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
 import { fileContextReference, imageContextReference } from "../../lib/composerContextRecords";
-import { formatInlineContextReference } from "../../lib/composerContextReferences";
+import {
+  formatInlineContextReference,
+  removeInlineContextReference,
+} from "../../lib/composerContextReferences";
+import {
+  partitionStashAttachments,
+  type PromptStashEntry,
+  usePromptStashStore,
+} from "../../promptStashStore";
+import { asKnownContextRecord } from "../../lib/composerContextRecords";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -369,6 +383,86 @@ export function restoreComposerDraft(
     ),
   );
   return images;
+}
+
+/** Save before clearing the composer so a restart can recover an unconfirmed send. */
+export function savePendingComposerSend(input: {
+  readonly id: string;
+  readonly createdAt: string;
+  readonly thread: ScopedThreadRef;
+  readonly draftTarget: ComposerThreadTarget;
+  readonly snapshot: ComposerSendSnapshot;
+  readonly records: PromptStashEntry["records"];
+}): void {
+  const { snapshot, thread } = input;
+  const draft = useComposerDraftStore.getState().getComposerDraft(input.draftTarget);
+  const imageIds = new Set(snapshot.images.map((image) => image.id));
+  const { kept: attachments, droppedNames: droppedImageNames } = partitionStashAttachments(
+    draft?.persistedAttachments.filter((image) => imageIds.has(image.id)) ?? [],
+  );
+  const files = snapshot.files.flatMap((file): PersistedComposerFileAttachment[] => {
+    const upload = readAttachmentUpload(file.id);
+    if (upload?.status !== "ready" || upload.environmentId !== thread.environmentId) return [];
+    return [
+      {
+        id: file.id,
+        name: file.name,
+        mimeType: file.mimeType,
+        sizeBytes: file.sizeBytes,
+        environmentId: thread.environmentId,
+        attachmentId: upload.attachmentId,
+        ...(file.source ? { source: file.source } : {}),
+      },
+    ];
+  });
+  const retainedIds = new Set([...attachments, ...files].map((attachment) => attachment.id));
+  const unavailable = snapshot.attachments.filter((attachment) => !retainedIds.has(attachment.id));
+  const removeUnavailable = (items: typeof snapshot.attachments) =>
+    items.reduce(
+      (prompt, item) =>
+        removeInlineContextReference(prompt, toKindScopedComposerContextId(item.type, item.id))
+          .prompt,
+      snapshot.messageText,
+    );
+  const records = input.records?.filter((candidate) => {
+    const record = asKnownContextRecord(candidate);
+    return record?.kind !== "image" && record?.kind !== "file";
+  });
+  const entry: PromptStashEntry = {
+    id: input.id,
+    createdAt: input.createdAt,
+    interruptedSend: thread,
+    prompt: removeUnavailable(unavailable),
+    attachments,
+    files,
+    droppedImageNames,
+    unreadableImageNames: unavailable.flatMap((item) =>
+      item.type === "image" && !droppedImageNames.includes(item.name) ? [item.name] : [],
+    ),
+    unavailableFileNames: unavailable.flatMap((item) => (item.type === "file" ? [item.name] : [])),
+    ...(records?.length ? { records } : {}),
+  };
+  const { stashEntry } = usePromptStashStore.getState();
+  let { durable, written } = stashEntry(entry);
+  if (!written && attachments.length > 0) {
+    ({ durable } = stashEntry({
+      ...entry,
+      prompt: removeUnavailable(
+        snapshot.attachments.filter((item) => item.type === "image" || !retainedIds.has(item.id)),
+      ),
+      attachments: [],
+      droppedImageNames: snapshot.images.map((image) => image.name),
+      unreadableImageNames: [],
+    }));
+  }
+  if (!durable) {
+    toastManager.add(
+      stackedThreadToast({
+        type: "warning",
+        title: m(msg("This prompt may be lost if the app restarts while sending.")),
+      }),
+    );
+  }
 }
 
 export interface MultipleModelTarget {

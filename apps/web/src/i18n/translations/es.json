@@ -9736,6 +9736,7 @@
     },
     " con un prompt en el cuadro de mensaje para guardarlo en el stash."
   ],
+  "c375e123f19c3f47": "Envío interrumpido",
   "07937f191225f79b": [
     [
       "count",
@@ -11231,6 +11232,7 @@
     ]
   ],
   "9148aa99d92e4736": "No se pudo revertir el estado del hilo.",
+  "0ffabc138dac2a88": "Este mensaje puede perderse si la aplicación se reinicia mientras se envía.",
   "c1432981b7df3abf": ["El proveedor de ", ["model"], " no está disponible."],
   "bce2fc5cb332bb18": ["No se pudo subir el adjunto '", ["name"], "'."],
   "bb01141792e41958": "No se pudo cargar la respuesta citada",
@@ -11485,6 +11487,7 @@
     ["names"],
     ": los archivos del stash se conservan 24 horas y esta subida caducó. Vuelve a adjuntar el archivo."
   ],
+  "0c9f9e3c86db1484": ["Vuelve a adjuntar estos archivos antes de enviar: ", ["names"], "."],
   "742ce4cd7cd769fd": "Algunos adjuntos no se restauraron",
   "6ca648b265e746d8": "Puede que la entrada del stash vuelva",
   "989a6088ad746efc": "El almacenamiento del navegador rechazó la eliminación, así que este prompt podría volver a aparecer tras recargar.",

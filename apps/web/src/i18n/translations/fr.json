@@ -9806,6 +9806,7 @@
     },
     " avec un prompt dans la zone de saisie pour le mettre de côté."
   ],
+  "c375e123f19c3f47": "Envoi interrompu",
   "07937f191225f79b": [
     [
       "count",
@@ -11308,6 +11309,7 @@
     ]
   ],
   "9148aa99d92e4736": "Échec de la restauration de l’état du fil.",
+  "0ffabc138dac2a88": "Ce message peut être perdu si l’application redémarre pendant l’envoi.",
   "c1432981b7df3abf": ["Le fournisseur de ", ["model"], " est indisponible."],
   "bce2fc5cb332bb18": ["Échec de l’envoi de la pièce jointe '", ["name"], "'."],
   "bb01141792e41958": "Impossible de charger la réponse citée",
@@ -11561,6 +11563,7 @@
     ["names"],
     " : les fichiers mis de côté sont conservés 24 heures et cet envoi a expiré. Joignez à nouveau le fichier."
   ],
+  "0c9f9e3c86db1484": ["Joignez de nouveau ces fichiers avant l’envoi : ", ["names"], "."],
   "742ce4cd7cd769fd": "Certaines pièces jointes n’ont pas été restaurées",
   "6ca648b265e746d8": "L’entrée de la réserve peut revenir",
   "989a6088ad746efc": "Le stockage du navigateur a refusé la suppression ; ce prompt pourrait donc réapparaître après un rechargement.",
