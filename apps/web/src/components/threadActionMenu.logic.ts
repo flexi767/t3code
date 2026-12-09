@@ -10,6 +10,7 @@ export type ThreadActionMenuId =
   | "show-subagents"
   | "hide-subagents"
   | "show-last-subagents"
+  | "popout"
   | "new-thread-on-branch"
   | "filter-by-project"
   | "turn-into-project"
@@ -108,6 +109,9 @@ export interface ThreadActionMenuState {
   /** Settle, snooze and their undo stay available until the host denies the operate scope. */
   readonly canTriage?: boolean;
   readonly canFind?: boolean;
+  /** Labs pop-out windows are on and this surface can open one. */
+  readonly canPopout?: boolean;
+  readonly isPoppedOut?: boolean;
   /** False where no inline title editor is rendered, such as sidebar search results. */
   readonly canRename?: boolean;
   readonly grouped?: boolean;
@@ -154,6 +158,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "show-subagents",
     "hide-subagents",
     "show-last-subagents",
+    "popout",
     "new-thread-on-branch",
     "project-settings",
     "mark-unread",
@@ -271,6 +276,21 @@ export function buildThreadActionMenuItems(
       : []),
     ...(state.canFind
       ? [{ id: "find" as const, label: resolve(msg("Find in thread")), icon: "text-search" }]
+      : []),
+    ...(state.canPopout
+      ? [
+          state.isPoppedOut
+            ? {
+                id: "popout" as const,
+                label: resolve(msg("Return to main window")),
+                icon: "square-arrow-down-left",
+              }
+            : {
+                id: "popout" as const,
+                label: resolve(msg("Pop out into window")),
+                icon: "square-arrow-out-up-right",
+              },
+        ]
       : []),
     ...(state.branch
       ? [
