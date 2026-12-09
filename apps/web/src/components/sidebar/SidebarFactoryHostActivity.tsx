@@ -200,6 +200,7 @@ export function FactoryHostActivityRows({
   activeThreads,
   threads,
   providerEntries,
+  providersByEnvironment,
   onNavigate,
 }: {
   activity: FactoryHostActivity;
@@ -207,6 +208,9 @@ export function FactoryHostActivityRows({
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
   threads: ReadonlyArray<EnvironmentThreadShell>;
   providerEntries: ReadonlyMap<string, SidebarProviderEntry> | undefined;
+  providersByEnvironment:
+    | ReadonlyMap<string, ReadonlyMap<string, SidebarProviderEntry>>
+    | undefined;
   onNavigate: () => void;
 }) {
   const gt = useGT();
@@ -243,12 +247,12 @@ export function FactoryHostActivityRows({
     ),
   ].filter(({ host }) => isHost(environment, normalizedHost(host)));
   if (supervisors.length === 0 && checks.length === 0 && failures.length === 0) return null;
-  // A worker's thread runs in a worktree named for its issue, so a check on that issue shows its model and spend.
+  // A worker's worktree is named for its issue. Its checks may run on another host, so every host's threads count.
   const issueUsage = (issue: number | null, project: string | null) => {
     const directory = project === null ? undefined : WORKTREE_DIRECTORIES[project.toLowerCase()];
     const pattern = issue === null ? null : new RegExp(`issue-(?:sf-)?${issue}(?!\\d)`);
     const thread =
-      pattern === null || providerEntries === undefined
+      pattern === null
         ? undefined
         : threads
             .filter(
@@ -257,15 +261,16 @@ export function FactoryHostActivityRows({
                 (directory === undefined || (worktreePath ?? "").includes(`/${directory}/`)),
             )
             .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
-    return thread && providerEntries ? (
+    const entries = thread && providersByEnvironment?.get(thread.environmentId);
+    return thread && entries ? (
       <>
         {" · "}
         <ThreadModelUsage
-          environmentId={environment.environmentId}
+          environmentId={thread.environmentId}
           threadId={thread.id}
           thread={thread}
           status={thread.runtime?.status}
-          providerEntries={providerEntries}
+          providerEntries={entries}
         />
       </>
     ) : null;

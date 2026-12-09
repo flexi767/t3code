@@ -59,6 +59,13 @@ vi.mock("../../state/entities", async (importOriginal) => ({
             },
           },
           {
+            environmentId: "s",
+            id: "worker-52",
+            title: "Idle worker",
+            worktreePath: "/home/ubuntu/.t3/worktrees/caria/agent-issue-52-abc",
+            modelSelection: { instanceId: "antigravity", model: "ag-current" },
+          },
+          {
             environmentId: "r",
             id: "needs-input",
             title: "Decide database migration",
@@ -378,6 +385,11 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Landing running · caria #52" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-r");
+    // The landing runs on R; its worker's thread is on S.
+    const crossHostRow = popup.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Landing running · caria #52" }),
+    });
+    await expect.element(crossHostRow.getByText("N", { exact: true })).toBeVisible();
     const queuedLanding = popup.getByRole("listitem").filter({
       has: page.getByRole("link", { name: "Landing waiting · sf #54" }),
     });

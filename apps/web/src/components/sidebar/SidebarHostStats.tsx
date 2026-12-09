@@ -204,6 +204,7 @@ function HostRow({
   controls,
   machine,
   providerEntries,
+  providersByEnvironment,
   onNavigate,
 }: {
   environment: EnvironmentPresentation;
@@ -214,6 +215,7 @@ function HostRow({
   controls: FactoryHostControls | null;
   machine: ComponentProps<typeof EnvironmentMachineIcon>["kind"];
   providerEntries: ProviderEntries | undefined;
+  providersByEnvironment: HostProvidersByEnvironment | undefined;
   onNavigate: () => void;
 }) {
   const gt = useGT();
@@ -318,8 +320,9 @@ function HostRow({
           activity={factoryActivity}
           environment={environment}
           activeThreads={connected ? activeThreads : []}
-          threads={connected ? threads : []}
+          threads={threads}
           providerEntries={providerEntries}
+          providersByEnvironment={providersByEnvironment}
           onNavigate={onNavigate}
         />
       ) : null}
@@ -351,11 +354,8 @@ export function FleetHostRows({
   const controls = useFactoryHostControls(environments, stats);
   const machines = useEnvironmentMachines();
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
-  const threadsByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
-  for (const thread of useThreadShells(stats)) {
-    const all = threadsByHost.get(thread.environmentId);
-    if (all) all.push(thread);
-    else threadsByHost.set(thread.environmentId, [thread]);
+  const threads = useThreadShells(stats);
+  for (const thread of threads) {
     if (!threadRuntimeIsActive(thread.runtime)) continue;
     const active = activeByHost.get(thread.environmentId);
     if (active) active.push(thread);
@@ -388,7 +388,7 @@ export function FleetHostRows({
             environment={environment}
             stats={stats}
             activeThreads={activeByHost.get(environment.environmentId) ?? []}
-            threads={threadsByHost.get(environment.environmentId) ?? []}
+            threads={threads}
             factoryActivity={factoryActivity}
             controls={controls}
             machine={machines.get(environment.environmentId) ?? "server"}
@@ -397,6 +397,7 @@ export function FleetHostRows({
                 ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
                 : undefined
             }
+            providersByEnvironment={providersByEnvironment}
             onNavigate={onNavigate}
           />
         </div>
