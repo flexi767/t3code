@@ -89,6 +89,9 @@ export function useFactoryHostControls(
   };
 }
 
+// Where a Factory project's worker worktrees live under `~/.t3/worktrees`.
+const WORKTREE_DIRECTORIES: Record<string, string> = { caria: "caria", cai: "factory", sf: "SF" };
+
 const AGENT_COUNTS = Array.from({ length: 33 }, (_, count) => count);
 const VERIFY_COUNTS = [1, 2, 3, 4, 5, 6];
 
@@ -195,12 +198,14 @@ export function FactoryHostActivityRows({
   activity,
   environment,
   activeThreads,
+  threads,
   providerEntries,
   onNavigate,
 }: {
   activity: FactoryHostActivity;
   environment: EnvironmentPresentation;
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
+  threads: ReadonlyArray<EnvironmentThreadShell>;
   providerEntries: ReadonlyMap<string, SidebarProviderEntry> | undefined;
   onNavigate: () => void;
 }) {
@@ -239,13 +244,19 @@ export function FactoryHostActivityRows({
   ].filter(({ host }) => isHost(environment, normalizedHost(host)));
   if (supervisors.length === 0 && checks.length === 0 && failures.length === 0) return null;
   // A worker's thread runs in a worktree named for its issue, so a check on that issue shows its model and spend.
-  const issueUsage = (issue: number | null) => {
+  const issueUsage = (issue: number | null, project: string | null) => {
+    const directory = project === null ? undefined : WORKTREE_DIRECTORIES[project.toLowerCase()];
+    const pattern = issue === null ? null : new RegExp(`issue-(?:sf-)?${issue}(?!\\d)`);
     const thread =
-      issue === null || providerEntries === undefined
+      pattern === null || providerEntries === undefined
         ? undefined
-        : activeThreads.find(({ worktreePath, branch }) =>
-            new RegExp(`issue-${issue}(?!\\d)`).test(`${worktreePath ?? ""} ${branch ?? ""}`),
-          );
+        : threads
+            .filter(
+              ({ worktreePath, branch }) =>
+                pattern.test(`${worktreePath ?? ""} ${branch ?? ""}`) &&
+                (directory === undefined || (worktreePath ?? "").includes(`/${directory}/`)),
+            )
+            .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
     return thread && providerEntries ? (
       <>
         {" · "}
@@ -351,7 +362,7 @@ export function FactoryHostActivityRows({
                   </InlineButton>
                 </>
               ) : null}
-              {issueUsage(issue)}
+              {issueUsage(issue, project)}
             </li>
           );
         })}
@@ -384,7 +395,7 @@ export function FactoryHostActivityRows({
                 {formatNumericDateTime(failure.at, timestampFormat)}
               </time>
               {details.length > 0 ? <span>{` · ${details.join(" · ")}`}</span> : null}
-              {issueUsage(failure.issue)}
+              {issueUsage(failure.issue, failure.project)}
             </li>
           );
         })}

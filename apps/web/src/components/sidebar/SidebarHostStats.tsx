@@ -199,6 +199,7 @@ function HostRow({
   environment,
   stats,
   activeThreads,
+  threads,
   factoryActivity,
   controls,
   machine,
@@ -208,6 +209,7 @@ function HostRow({
   environment: EnvironmentPresentation;
   stats: boolean;
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
+  threads: ReadonlyArray<EnvironmentThreadShell>;
   factoryActivity: FactoryHostActivity | null;
   controls: FactoryHostControls | null;
   machine: ComponentProps<typeof EnvironmentMachineIcon>["kind"];
@@ -316,6 +318,7 @@ function HostRow({
           activity={factoryActivity}
           environment={environment}
           activeThreads={connected ? activeThreads : []}
+          threads={connected ? threads : []}
           providerEntries={providerEntries}
           onNavigate={onNavigate}
         />
@@ -348,7 +351,11 @@ export function FleetHostRows({
   const controls = useFactoryHostControls(environments, stats);
   const machines = useEnvironmentMachines();
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
+  const threadsByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
   for (const thread of useThreadShells(stats)) {
+    const all = threadsByHost.get(thread.environmentId);
+    if (all) all.push(thread);
+    else threadsByHost.set(thread.environmentId, [thread]);
     if (!threadRuntimeIsActive(thread.runtime)) continue;
     const active = activeByHost.get(thread.environmentId);
     if (active) active.push(thread);
@@ -381,6 +388,7 @@ export function FleetHostRows({
             environment={environment}
             stats={stats}
             activeThreads={activeByHost.get(environment.environmentId) ?? []}
+            threads={threadsByHost.get(environment.environmentId) ?? []}
             factoryActivity={factoryActivity}
             controls={controls}
             machine={machines.get(environment.environmentId) ?? "server"}
