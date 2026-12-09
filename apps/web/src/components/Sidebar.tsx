@@ -1220,7 +1220,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const runningSubthreadParentKeys = activeSidebarSubthreadParentKeys(
     subthreadsByParent,
     threadShellKey,
-    isThreadWorking,
+    (thread) => thread.settledOverride !== "settled" && isThreadWorking(thread),
   );
   const runningSubthreadParentsKey = [...runningSubthreadParentKeys].sort().join("\n");
   const [threadGroupOverrides, setThreadGroupOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -1269,6 +1269,19 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   }, [runningSubthreadParentsKey]);
   const isThreadGroupExpanded = (threadKey: string) =>
     sidebarThreadGroupExpanded(threadKey, runningSubthreadParentKeys, threadGroupOverrides);
+  const visibleSubthreads = (parentKey: string) => {
+    const children = subthreadsByParent.get(parentKey);
+    if (children === undefined) return EMPTY_THREADS;
+    const historyKeys = runningSubthreadParentKeys.has(parentKey)
+      ? undefined
+      : lastSubagentKeysByParent.get(parentKey);
+    return children.filter((child) =>
+      historyKeys === undefined
+        ? child.settledOverride !== "settled" ||
+          runningSubthreadParentKeys.has(threadShellKey(child))
+        : historyKeys.has(threadShellKey(child)),
+    );
+  };
   const forgetLastSubagents = (threadKey: string) =>
     setLastSubagentKeysByParent((current) => {
       if (!current.has(threadKey)) return current;
@@ -1300,10 +1313,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : (() => {
           const directKey = scopedThreadKey(routeThreadRef);
           return nestedThreadKeys.has(directKey) &&
-            [...subthreadsByParent].some(
-              ([parentKey, children]) =>
+            [...subthreadsByParent.keys()].some(
+              (parentKey) =>
                 isThreadGroupExpanded(parentKey) &&
-                children.some((child) => threadShellKey(child) === directKey),
+                visibleSubthreads(parentKey).some((child) => threadShellKey(child) === directKey),
             )
             ? directKey
             : scopedThreadKey(resolveListedAncestorThreadRef(routeThreadRef, threads));
@@ -3181,7 +3194,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           serverConfigs.get(thread.environmentId)?.environment.capabilities
             .threadAutoSettleOptOut === true;
         const isRegeneratingTitle = thread.titleRegeneration != null;
-        const isSettled = settledThreadKeysRef.current.has(threadKey);
+        const isSettled =
+          settledThreadKeysRef.current.has(threadKey) ||
+          (configLoaded && nestedThreadKeys.has(threadKey) && thread.settledOverride === "settled");
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
         const snoozePresets = resolveSnoozePresets(
@@ -4082,6 +4097,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
                       );
+                      const children = visibleSubthreads(threadKey);
+                      const isSettledChild =
+                        nestedThreadKeys.has(threadKey) && thread.settledOverride === "settled";
                       const isCard =
                         section === "active" || section === "pinned" || section === "working";
                       const outline = outlines.get(threadKey);
@@ -4107,10 +4125,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           childGroup={
-                            subthreadsByParent.has(threadKey)
+                            children.length > 0
                               ? {
                                   expanded: isThreadGroupExpanded(threadKey),
-                                  count: subthreadsByParent.get(threadKey)!.length,
+                                  count: children.length,
                                   onToggle: () => toggleThreadGroup(threadKey),
                                 }
                               : undefined
@@ -4136,7 +4154,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           variantAction={
                             section === "snoozed"
                               ? "unsnooze"
-                              : section === "settled"
+                              : section === "settled" || isSettledChild
                                 ? "unsettle"
                                 : "settle"
                           }
@@ -4240,12 +4258,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       seen.add(threadKey);
                       items.push(renderThreadRow(thread, section, parentRow));
                       if (!isThreadGroupExpanded(threadKey)) return;
-                      for (const child of subthreadsByParent.get(threadKey) ?? []) {
-                        const lastKeys = runningSubthreadParentKeys.has(threadKey)
-                          ? undefined
-                          : lastSubagentKeysByParent.get(threadKey);
-                        if (lastKeys !== undefined && !lastKeys.has(threadShellKey(child)))
-                          continue;
+                      for (const child of visibleSubthreads(threadKey)) {
                         appendThreadFamily(child, section, threadKey, seen);
                       }
                     };

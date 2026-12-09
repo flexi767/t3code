@@ -12,6 +12,7 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -44,6 +45,7 @@ import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
   readThreadShell,
+  useDelegatedUnderParent,
   useProjects,
   useQuietThreadShells,
   useServerConfigs,
@@ -974,6 +976,59 @@ describe("sidebar thread card layout", () => {
       await userEvent.hover(card);
       expect(overflowingParts(card), `${state} hovered`).toEqual([]);
     }
+  });
+
+  it("keeps settled delegated threads out of an automatically expanded parent", async () => {
+    const parent = makeThreadFixture({
+      title: "Parent with remote subagents",
+      pinnedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const delegatedFrom = {
+      ...scopeThreadRef(parent.environmentId, parent.id),
+      title: parent.title,
+    };
+    const remote = EnvironmentId.make("remote");
+    const running = makeThreadFixture({
+      id: ThreadId.make("running-child"),
+      environmentId: remote,
+      title: "Running remote subagent",
+      delegatedFrom,
+      remoteWorking: true,
+    });
+    const settled = makeThreadFixture({
+      id: ThreadId.make("settled-child"),
+      environmentId: remote,
+      title: "Settled remote subagent",
+      delegatedFrom,
+      settledOverride: "settled",
+    });
+    const ready = makeThreadFixture({
+      id: ThreadId.make("ready-child"),
+      environmentId: remote,
+      title: "Unsettled remote subagent",
+      delegatedFrom,
+    });
+    using stack = new DisposableStack();
+    vi.mocked(useQuietThreadShells).mockReturnValue([parent, running, settled, ready]);
+    vi.mocked(useDelegatedUnderParent).mockReturnValue(
+      new Set(
+        [running, settled, ready].map((thread) => threadKey(scopeThreadRef(remote, thread.id))),
+      ),
+    );
+    stack.defer(() => {
+      vi.mocked(useQuietThreadShells).mockReset();
+      vi.mocked(useDelegatedUnderParent).mockReset();
+    });
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByText(running.title, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(ready.title, { exact: true })).toBeVisible();
+    await expect.element(screen.getByText(settled.title, { exact: true })).not.toBeInTheDocument();
   });
 
   it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {
