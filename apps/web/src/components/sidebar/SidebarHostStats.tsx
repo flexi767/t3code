@@ -14,7 +14,7 @@ import type {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
-import { ActivityIcon } from "lucide-react";
+import { ActivityIcon, XIcon } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 
 import { useNowSecond } from "../../hooks/useNowSecond";
@@ -29,8 +29,8 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { InlineButton } from "../ui/button";
-import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
+import { Button, InlineButton } from "../ui/button";
+import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 import {
@@ -404,12 +404,17 @@ export function SidebarHostStats({
         <PopoverPopup
           side="top"
           align="start"
-          className="w-[42rem] max-w-[calc(100vw-2rem)]"
+          className="w-[60rem] max-w-[calc(100vw-2rem)]"
           padding="compact"
         >
-          <PopoverTitle>
-            <T>Host stats</T>
-          </PopoverTitle>
+          <div className="flex items-center justify-between">
+            <PopoverTitle>
+              <T>Host stats</T>
+            </PopoverTitle>
+            <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label={gt`Close`} />}>
+              <XIcon />
+            </PopoverClose>
+          </div>
           {open ? (
             <FleetHostRows
               stats
