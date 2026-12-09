@@ -102,7 +102,13 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   indicatorBackground?: string;
 }) {
   const Icon = PROVIDER_ICON_BY_PROVIDER[props.driverKind] ?? null;
-  const packageIcon = providerClients.get(props.driverKind)?.icon;
+  // Grok run as a plain ACP agent, or reported under the retired driver, still wears the Grok mark.
+  const isGrok =
+    props.driverKind === "grok" ||
+    (props.driverKind === "acpRegistry" && /\bgrok\b/i.test(props.displayName));
+  const packageIcon = providerClients.get(
+    isGrok ? ProviderDriverKind.make("cursor") : props.driverKind,
+  )?.icon;
   const indicatorBackground = props.indicatorBackground ?? "var(--card)";
   const accentColor = normalizeProviderAccentColor(props.accentColor);
   const accentStyle = accentColor
@@ -113,7 +119,7 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
     : undefined;
   const badgeContent = props.badgeContent ?? "initials";
   const iconClassName = cn(props.size === "compact" && "size-3.5", props.iconClassName);
-  const isAcpRegistry = props.driverKind === "acpRegistry";
+  const isAcpRegistry = props.driverKind === "acpRegistry" && !isGrok;
   // A custom OpenAI-compatible endpoint has no brand: show its name, marked with the protocol.
   const isCustomEndpoint = props.driverKind === "openaiCompatible";
   const [firstGlyph, ...restGlyphs] = isCustomEndpoint

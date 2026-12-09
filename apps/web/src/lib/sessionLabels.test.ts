@@ -18,9 +18,13 @@ describe("session labels", () => {
     ["Gemini 3 Pro", "Gemini 3 Pro"],
     ["4 Neon", "N"],
     ["gemini-4-neon", "N"],
+    ["Grok 4.7", "G4.7"],
+    ["Grok 4.7 Fast", "G4.7F"],
+    ["Grok 4.6", "G4.6"],
+    ["grok-4.5", "G4.5"],
   ])("formats %s as %s", (label, expected) => {
     expect(compactSessionModel(label)).toBe(expected);
-    expect(compactSessionModel(label, false)).toBe(expected.replace(/(?<=[OSFATLH])\d.*$/, ""));
+    expect(compactSessionModel(label, false)).toBe(expected.replace(/(?<=[OSFATLHG])\d.*$/, ""));
   });
 
   it.each([

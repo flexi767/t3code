@@ -1,5 +1,7 @@
 export function compactSessionModel(label: string, showVersion = true): string {
   if (/\bneon\b/i.test(label)) return "N";
+  const grok = /\bgrok[\s-]*(\d+(?:\.\d+)?)/i.exec(label);
+  if (grok) return showVersion ? `G${grok[1]}${/\bfast\b/i.test(label) ? "F" : ""}` : "G";
   const family = /\b(opus|fable|sol|astra|terra|luna|sonnet|haiku)\b/i.exec(label);
   if (!family) return label;
   if (!showVersion) return family[0][0]!.toUpperCase();
