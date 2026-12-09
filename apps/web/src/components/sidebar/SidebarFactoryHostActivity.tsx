@@ -22,6 +22,8 @@ import { formatNumericDateTime } from "../../timestampFormat";
 import { InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
+import { ThreadModelUsage } from "./SidebarThreadModelUsage";
+import type { SidebarProviderEntry } from "./SidebarThreadRow";
 
 const FACTORY_DASHBOARD = "https://sf.topkoli.com";
 const normalizedHost = (name: string) => name.trim().toLowerCase();
@@ -193,11 +195,13 @@ export function FactoryHostActivityRows({
   activity,
   environment,
   activeThreads,
+  providerEntries,
   onNavigate,
 }: {
   activity: FactoryHostActivity;
   environment: EnvironmentPresentation;
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
+  providerEntries: ReadonlyMap<string, SidebarProviderEntry> | undefined;
   onNavigate: () => void;
 }) {
   const gt = useGT();
@@ -234,6 +238,27 @@ export function FactoryHostActivityRows({
     ),
   ].filter(({ host }) => isHost(environment, normalizedHost(host)));
   if (supervisors.length === 0 && checks.length === 0 && failures.length === 0) return null;
+  // A worker's thread runs in a worktree named for its issue, so a check on that issue shows its model and spend.
+  const issueUsage = (issue: number | null) => {
+    const thread =
+      issue === null || providerEntries === undefined
+        ? undefined
+        : activeThreads.find(({ worktreePath, branch }) =>
+            new RegExp(`issue-${issue}(?!\\d)`).test(`${worktreePath ?? ""} ${branch ?? ""}`),
+          );
+    return thread && providerEntries ? (
+      <>
+        {" · "}
+        <ThreadModelUsage
+          environmentId={environment.environmentId}
+          threadId={thread.id}
+          thread={thread}
+          status={thread.runtime?.status}
+          providerEntries={providerEntries}
+        />
+      </>
+    ) : null;
+  };
 
   return (
     <div className="text-muted-foreground text-2xs">
@@ -262,6 +287,18 @@ export function FactoryHostActivityRows({
                 </span>
               </InlineButton>
               {runId ? <span className="break-all">{gt` · Run ${{ runId }}`}</span> : null}
+              {thread && providerEntries ? (
+                <>
+                  {" · "}
+                  <ThreadModelUsage
+                    environmentId={environment.environmentId}
+                    threadId={thread.id}
+                    thread={thread}
+                    status={thread.runtime?.status}
+                    providerEntries={providerEntries}
+                  />
+                </>
+              ) : null}
             </li>
           );
         })}
@@ -314,6 +351,7 @@ export function FactoryHostActivityRows({
                   </InlineButton>
                 </>
               ) : null}
+              {issueUsage(issue)}
             </li>
           );
         })}
@@ -346,6 +384,7 @@ export function FactoryHostActivityRows({
                 {formatNumericDateTime(failure.at, timestampFormat)}
               </time>
               {details.length > 0 ? <span>{` · ${details.join(" · ")}`}</span> : null}
+              {issueUsage(failure.issue)}
             </li>
           );
         })}

@@ -21,6 +21,7 @@ vi.mock("../../hooks/useNowSecond", () => ({
 }));
 
 vi.mock("../../state/environments", () => ({
+  useEnvironmentMachines: () => new Map([["m5", "laptop"]]),
   useEnvironments: () => ({
     environments: [
       { environmentId: "r", label: "R", connection: { phase: "connected" } },
@@ -43,6 +44,7 @@ vi.mock("../../state/entities", async (importOriginal) => ({
             environmentId: "s",
             id: "running",
             title: "Verify a patch",
+            worktreePath: "/home/ubuntu/.t3/worktrees/caria/agent-issue-51-abc",
             modelSelection: { instanceId: "antigravity", model: "ag-current" },
             runtime: {
               status: "running",
@@ -344,6 +346,11 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Verify running · caria #51" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-s");
+    const verifyRow = popup.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Verify running · caria #51" }),
+    });
+    await expect.element(verifyRow.getByText("N", { exact: true })).toBeVisible();
+    await expect.element(verifyRow.getByText("≥$12", { exact: true })).toBeVisible();
     await expect
       .element(
         popup.getByText("Mem 6.0/16.0 GB · 21% CPU · Load – / 2.50 / 1.75 · 100 GB disk free"),

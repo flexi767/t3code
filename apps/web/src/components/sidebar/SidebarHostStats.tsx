@@ -12,28 +12,27 @@ import type {
   FleetRolloutBlockers,
   FleetRolloutStatus,
 } from "@t3tools/contracts";
-import { formatModelSlugName } from "@t3tools/shared/model";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { ActivityIcon } from "lucide-react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { formatBytes } from "../../lib/formatBytes";
-import { compactSessionModel } from "../../lib/sessionLabels";
-import { shouldShowInstanceBadge } from "../../providerInstances";
 import { useThreadShells } from "../../state/entities";
-import { type EnvironmentPresentation, useEnvironments } from "../../state/environments";
+import {
+  type EnvironmentPresentation,
+  useEnvironmentMachines,
+  useEnvironments,
+} from "../../state/environments";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
-import { SessionUsageBadge } from "./SessionUsageBadge";
 import {
   FactoryHostActivityRows,
   type FactoryHostControls,
@@ -42,6 +41,7 @@ import {
   useFactoryHostControls,
 } from "./SidebarFactoryHostActivity";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
+import { ThreadModelUsage } from "./SidebarThreadModelUsage";
 import type { SidebarProviderEntry } from "./SidebarThreadRow";
 
 type ProviderEntries = ReadonlyMap<string, SidebarProviderEntry>;
@@ -121,13 +121,6 @@ function ThreadActivityRow({
   if (threadId === undefined) return null;
   const ref = scopeThreadRef(environmentId, threadId);
   const status = thread?.runtime?.status ?? blocker?.status;
-  const selection = thread?.modelSelection;
-  const providerEntry =
-    selection && providerEntries?.get(thread?.runtime?.providerInstanceId ?? selection.instanceId);
-  const selectedModel = providerEntry?.models.find((model) => model.slug === selection?.model);
-  const modelLabel = selectedModel
-    ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
-    : selection && formatModelSlugName(selection.model);
   const phase = status && status in phases ? m(phases[status as keyof typeof phases]) : undefined;
   const workflow = thread?.workflowRun;
   const requestedOnly = blocker
@@ -153,33 +146,13 @@ function ThreadActivityRow({
           </span>
         </InlineButton>
         {providerEntries === undefined ? null : (
-          <span className="inline-flex min-w-0 items-center gap-1 text-secondary-label">
-            <SessionUsageBadge
-              environmentId={environmentId}
-              threadId={threadId}
-              working={status === "running"}
-              showTokens={false}
-            />
-            {modelLabel ? (
-              <span className="inline-flex min-w-0 items-center">
-                {providerEntry ? (
-                  <ProviderInstanceIcon
-                    driverKind={providerEntry.driverKind}
-                    displayName={providerEntry.displayName}
-                    accentColor={providerEntry.accentColor}
-                    acpRegistryAgentId={providerEntry.acpRegistryAgentId}
-                    acpRegistryIconUrl={providerEntry.acpRegistryIconUrl}
-                    showBadge={shouldShowInstanceBadge(providerEntry, providerEntries.values())}
-                    size="compact"
-                    iconClassName="opacity-60"
-                  />
-                ) : null}
-                <span aria-label={modelLabel} className="truncate">
-                  {compactSessionModel(modelLabel)}
-                </span>
-              </span>
-            ) : null}
-          </span>
+          <ThreadModelUsage
+            environmentId={environmentId}
+            threadId={threadId}
+            thread={thread}
+            status={status}
+            providerEntries={providerEntries}
+          />
         )}
       </div>
       <p className="text-muted-foreground text-2xs">
@@ -227,6 +200,7 @@ function HostRow({
   activeThreads,
   factoryActivity,
   controls,
+  machine,
   providerEntries,
   onNavigate,
 }: {
@@ -235,6 +209,7 @@ function HostRow({
   activeThreads: ReadonlyArray<EnvironmentThreadShell>;
   factoryActivity: FactoryHostActivity | null;
   controls: FactoryHostControls | null;
+  machine: ComponentProps<typeof EnvironmentMachineIcon>["kind"];
   providerEntries: ProviderEntries | undefined;
   onNavigate: () => void;
 }) {
@@ -255,7 +230,14 @@ function HostRow({
   return (
     <section className="space-y-1.5 py-2">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <h3 className="text-xs font-medium">
+        <h3 className="inline-flex items-center gap-1.5 text-xs font-medium">
+          {stats ? (
+            <EnvironmentMachineIcon
+              aria-hidden
+              kind={machine}
+              className="size-3.5 text-icon-muted"
+            />
+          ) : null}
           {stats ? (
             <InlineButton
               render={<Link to="/settings/diagnostics" search={{ machine: environmentId }} />}
@@ -333,6 +315,7 @@ function HostRow({
           activity={factoryActivity}
           environment={environment}
           activeThreads={connected ? activeThreads : []}
+          providerEntries={providerEntries}
           onNavigate={onNavigate}
         />
       ) : null}
@@ -362,6 +345,7 @@ export function FleetHostRows({
   }
   const factoryActivity = useFactoryHostActivity(environments, stats);
   const controls = useFactoryHostControls(environments, stats);
+  const machines = useEnvironmentMachines();
   const activeByHost = new Map<EnvironmentId, EnvironmentThreadShell[]>();
   for (const thread of useThreadShells(stats)) {
     if (!threadRuntimeIsActive(thread.runtime)) continue;
@@ -385,6 +369,7 @@ export function FleetHostRows({
           activeThreads={activeByHost.get(environment.environmentId) ?? []}
           factoryActivity={factoryActivity}
           controls={controls}
+          machine={machines.get(environment.environmentId) ?? "server"}
           providerEntries={
             stats
               ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
