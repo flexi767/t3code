@@ -134,7 +134,10 @@ export function FactoryHostControlsRow({
   controls: FactoryHostControls;
 }) {
   const gt = useGT();
-  const entry = Object.entries(controls.settings).find(([host]) => isHost(environment, host));
+  const entries = Object.entries(controls.settings);
+  const entry =
+    entries.find(([host]) => host === normalizedHost(environment.label)) ??
+    entries.find(([host]) => isHost(environment, host));
   if (!entry) return null;
   const [host, { drain, maxRuns, verifySlots }] = entry;
   const { set } = controls;
