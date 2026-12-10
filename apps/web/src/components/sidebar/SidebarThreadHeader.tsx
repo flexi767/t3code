@@ -68,7 +68,7 @@ export function SidebarThreadHeader({
     <div
       className={cn(
         // Sits in the title bar above this group, centered on the 52px workspace bar.
-        "@container pointer-events-auto absolute top-[calc(var(--workspace-controls-top)-42px)] md:top-[calc(var(--workspace-controls-top)-30px)] left-[var(--workspace-titlebar-content-left)] right-3 flex items-center gap-1 md:left-[var(--workspace-controls-left)]",
+        "@container isolate pointer-events-auto absolute top-[calc(var(--workspace-controls-top)-42px)] md:top-[calc(var(--workspace-controls-top)-30px)] left-[var(--workspace-titlebar-content-left)] right-3 flex items-center gap-1 md:left-[var(--workspace-controls-left)]",
         !searchExpanded && "md:right-[calc(var(--workspace-titlebar-control-size)+7px)]",
         onBackdrop &&
           "[&_input]:text-white! [&_input]:placeholder:text-white/70! [&_svg]:text-white/70! [&>div:first-child:focus-within]:bg-white/15! [&>div:first-child:hover]:bg-white/15!",
@@ -208,7 +208,7 @@ export function SidebarHeaderIconButton({
           type="button"
           aria-label={label}
           {...rest}
-          className={cn("relative size-7 shrink-0", className)}
+          className={cn("relative size-7 shrink-0 not-pointer-fine:overflow-visible", className)}
         />
       }
       label={tooltip}
@@ -216,7 +216,7 @@ export function SidebarHeaderIconButton({
       {children}
       <span
         aria-hidden
-        className="pointer-events-none absolute left-1/2 top-1/2 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
+        className="absolute left-1/2 top-1/2 -z-10 size-[max(100%,3rem)] -translate-1/2 pointer-fine:hidden"
       />
     </SharedTooltipTrigger>
   );
