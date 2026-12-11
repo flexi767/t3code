@@ -1192,6 +1192,9 @@ const make = Effect.fn("makeHostResources")(function* () {
     const memoryTotal = kernel?.memoryTotalBytes;
     const darwinMemoryLevel = observation?.darwinMemoryLevel ?? null;
     const cpuSome = kernel?.cpuSomeAvg60 ?? null;
+    // Host I/O PSI counts threads idling on io_uring (e.g. Ghostty) as stalled with the disk idle.
+    const ioCgroup = agents === undefined ? serverCgroupPath : `${CGROUP_ROOT}${agents.slice}`;
+    const cgroupIoPsi = ioCgroup === null ? "" : yield* readFile(`${ioCgroup}/io.pressure`);
     // Windows reports a zero load average, which would read as calm.
     const loadOne = platform === "win32" ? null : (observation?.loadOne ?? NodeOS.loadavg()[0]!);
     const cpuCount = Math.max(1, NodeOS.availableParallelism());
@@ -1248,7 +1251,9 @@ const make = Effect.fn("makeHostResources")(function* () {
           : memoryAvailable / memoryTotal,
       darwinMemoryLevel,
       cpuSome,
-      ioFull: kernel?.ioFullAvg60 ?? null,
+      ioFull: cgroupIoPsi
+        ? psiAverage(cgroupIoPsi, "full", "avg60")
+        : (kernel?.ioFullAvg60 ?? null),
       loadPerCpu,
       cpuIdle,
       diskFreeBytes: disk?.free ?? null,
