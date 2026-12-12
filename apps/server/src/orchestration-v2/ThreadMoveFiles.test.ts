@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - inject a short write into an actual temporary attachment file.
+// oxlint-disable effecttsgo/node-builtin-import -- inject a short write into an actual temporary attachment file.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

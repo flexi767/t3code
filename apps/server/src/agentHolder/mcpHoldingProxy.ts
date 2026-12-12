@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - This standalone proxy must outlive the server it forwards to.
-// @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import -- This standalone proxy must outlive the server it forwards to.
+// oxlint-disable effecttsgo/global-timers -- this standalone proxy must outlive the server it forwards to.
+// oxlint-disable effecttsgo/global-date -- this standalone proxy must outlive the server it forwards to.
 import * as NodeHttp from "node:http";
 
 const HOLD_RETRY_MS = 500;

@@ -1,5 +1,4 @@
 // Effect has no Unix domain socket service. Keep the listener scoped here.
-// @effect-diagnostics nodeBuiltinImport:off
 
 import type { ResourceMonitorMemoryPressureEvent } from "@t3tools/contracts";
 import * as NodeNet from "node:net";

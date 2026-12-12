@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - portable attachment files are copied atomically inside the configured attachment root.
+// oxlint-disable effecttsgo/node-builtin-import -- portable attachment files are copied atomically inside the configured attachment root.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";

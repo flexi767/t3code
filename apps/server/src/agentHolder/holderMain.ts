@@ -1,9 +1,9 @@
-// @effect-diagnostics nodeBuiltinImport:off - The holder's socket and lifecycle run outside any server runtime.
-// @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDate:off
-// @effect-diagnostics globalDateInEffect:off
-// @effect-diagnostics unsafeEffectTypeAssertion:off - The holder only sees driver input as JSON.
-// @effect-diagnostics anyUnknownInErrorContext:off
+// oxlint-disable effecttsgo/node-builtin-import -- The holder's socket and lifecycle run outside any server runtime.
+// oxlint-disable effecttsgo/global-timers -- the holder's socket and lifecycle run outside any server runtime.
+// oxlint-disable effecttsgo/global-date -- the holder's socket and lifecycle run outside any server runtime.
+// oxlint-disable effecttsgo/global-date-in-effect -- the holder's socket and lifecycle run outside any server runtime.
+// oxlint-disable effecttsgo/unsafe-effect-type-assertion -- The holder only sees driver input as JSON.
+// oxlint-disable effecttsgo/any-unknown-in-error-context -- the holder only sees driver input as JSON.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";

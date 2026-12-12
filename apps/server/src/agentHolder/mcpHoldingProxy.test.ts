@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - A real HTTP upstream is what this proxy forwards to.
-// @effect-diagnostics globalFetch:off
+// oxlint-disable effecttsgo/node-builtin-import -- A real HTTP upstream is what this proxy forwards to.
+// oxlint-disable effecttsgo/global-fetch -- a real HTTP upstream is what this proxy forwards to.
 import * as NodeHttp from "node:http";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - fork-deploy shares this hold with the server as a file.
+// oxlint-disable effecttsgo/node-builtin-import -- fork-deploy shares this hold with the server as a file.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type {

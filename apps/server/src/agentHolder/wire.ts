@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Provider SDK payloads can carry native dates.
+// oxlint-disable effecttsgo/global-date -- Provider SDK payloads can carry native dates.
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

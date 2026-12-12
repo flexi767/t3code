@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off - A detached process and its socket have no Effect platform equivalent.
-// @effect-diagnostics globalTimers:off
-// @effect-diagnostics globalDate:off
+// oxlint-disable effecttsgo/node-builtin-import -- A detached process and its socket have no Effect platform equivalent.
+// oxlint-disable effecttsgo/global-timers -- a detached process and its socket have no Effect platform equivalent.
+// oxlint-disable effecttsgo/global-date -- a detached process and its socket have no Effect platform equivalent.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
@@ -502,7 +502,7 @@ export const layer = Layer.effect(
           const socket = await connect(registration.socket).catch(() => null);
           if (socket === null) continue;
           const connection = openConnection(socket, registration.version, onPush);
-          // @effect-diagnostics-next-line runEffectInsideEffect:off - Runs inside a detached promise.
+          // oxlint-disable-next-line effecttsgo/run-effect-inside-effect -- Runs inside a detached promise.
           await Effect.runPromise(connection.call({ op: "hello" }).pipe(Effect.ignore));
           return connection;
         }
@@ -691,11 +691,10 @@ export const layer = Layer.effect(
       wrap,
       reattach: reattach as Effect.Effect<ReadonlyArray<AdoptableSession>>,
       heldThreadIds: Effect.sync(() => heldThreadIds),
-      setHeldThreadIds: Effect.fn("AgentHolders.setHeldThreadIds")(function* (
-        threadIds: ReadonlySet<ThreadId>,
-      ) {
-        heldThreadIds = threadIds;
-      }),
+      setHeldThreadIds: (threadIds: ReadonlySet<ThreadId>) =>
+        Effect.sync(() => {
+          heldThreadIds = threadIds;
+        }),
     };
   }),
 );

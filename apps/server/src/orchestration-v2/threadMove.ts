@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - deterministic transfer ids and content hashes use node:crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- deterministic transfer ids and content hashes use node:crypto.
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
