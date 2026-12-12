@@ -691,10 +691,12 @@ export const layer = Layer.effect(
       wrap,
       reattach: reattach as Effect.Effect<ReadonlyArray<AdoptableSession>>,
       heldThreadIds: Effect.sync(() => heldThreadIds),
-      setHeldThreadIds: (threadIds: ReadonlySet<ThreadId>) =>
-        Effect.sync(() => {
-          heldThreadIds = threadIds;
-        }),
+      setHeldThreadIds: Effect.fn("AgentHolders.setHeldThreadIds")(
+        (threadIds: ReadonlySet<ThreadId>) =>
+          Effect.sync(() => {
+            heldThreadIds = threadIds;
+          }),
+      ),
     };
   }),
 );
