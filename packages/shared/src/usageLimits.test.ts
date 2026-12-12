@@ -116,6 +116,18 @@ describe("fork Antigravity quota sources", () => {
     expect(collectLimitNotices(input, undefined, now)).toEqual([]);
   });
 
+  it("falls back to another fork host when neither preferred host can read quota", () => {
+    const input = new Map([
+      [r, presentation("r", [unavailable])],
+      [s, presentation("s", [unavailable])],
+      [k, presentation("k", [report(current, 23)])],
+    ]);
+
+    expect(
+      collectLimitAccounts(input, now).map(({ limits }) => limits.windows[0]?.usedPercent),
+    ).toEqual([23]);
+  });
+
   it("keeps local quota when neither preferred host is selected", () => {
     const input = new Map([[k, presentation("k", [report(current, 23)])]]);
     expect(collectLimitAccounts(input, now)).toHaveLength(1);

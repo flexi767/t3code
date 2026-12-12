@@ -184,17 +184,16 @@ export type LimitPresentations = ReadonlyMap<
   }
 >;
 
+// R, S, K, M3, M5, R2 in order of preference. A host without a readable quota is passed over.
 const fleetAntigravitySources = [
-  EnvironmentId.make("f09bd817-fad0-40a4-b898-c48fbf35c250"), // R
-  EnvironmentId.make("43f8a287-6d11-4ba2-86a2-9ac38931676c"), // S
+  EnvironmentId.make("f09bd817-fad0-40a4-b898-c48fbf35c250"),
+  EnvironmentId.make("43f8a287-6d11-4ba2-86a2-9ac38931676c"),
+  EnvironmentId.make("c06cd036-7c49-4340-a4f9-0cb4c4fe8022"),
+  EnvironmentId.make("f56b3990-f031-4e7a-9c9b-c6166a702eb7"),
+  EnvironmentId.make("2c1670a2-2196-43fc-8527-d51cc6e7650a"),
+  EnvironmentId.make("7e3e727c-74d3-4a0e-bc63-4ccc4870fdd1"),
 ] as const;
-const fleetAntigravityHosts = new Set<EnvironmentId>([
-  ...fleetAntigravitySources,
-  EnvironmentId.make("c06cd036-7c49-4340-a4f9-0cb4c4fe8022"), // K
-  EnvironmentId.make("f56b3990-f031-4e7a-9c9b-c6166a702eb7"), // M3
-  EnvironmentId.make("2c1670a2-2196-43fc-8527-d51cc6e7650a"), // M5
-  EnvironmentId.make("7e3e727c-74d3-4a0e-bc63-4ccc4870fdd1"), // R2
-]);
+const fleetAntigravityHosts = new Set<EnvironmentId>(fleetAntigravitySources);
 
 function isFleetAntigravityInstance(provider: ServerProvider): boolean {
   return provider.driver === "antigravity" && provider.instanceId === "antigravity";
