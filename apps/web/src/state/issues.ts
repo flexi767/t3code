@@ -34,20 +34,35 @@ const linkedIssueRef = ({ projectId, tracker, host, scope, key }: ThreadIssueLin
   key,
 });
 
+function useLinkedIssueReadMode(environmentId: EnvironmentId, enabled: boolean) {
+  return useAtomValue(environmentPresentations.serverConfigsAtom, (configs) => {
+    if (!enabled) return null;
+    const capabilities = configs.get(environmentId)?.environment.capabilities;
+    if (capabilities?.issues !== true) return null;
+    return capabilities.gitLabIssueSummaries === true ? "summary" : "detail";
+  });
+}
+
+function linkedIssueQuery(
+  environmentId: EnvironmentId,
+  link: ThreadIssueLink,
+  mode: "summary" | "detail",
+  mountScope?: string,
+) {
+  const target = { environmentId, input: linkedIssueRef(link) };
+  return mode === "summary" && link.tracker === "gitlab"
+    ? issueEnvironment.summary(target, mountScope)
+    : issueEnvironment.detail(target, mountScope);
+}
+
 export function useLinkedIssueDetail(
   environmentId: EnvironmentId,
   link: ThreadIssueLink | undefined,
   mountScope?: "sidebar" | "thread-details" | "linked-items" | "sidebar-tooltip",
 ) {
-  const issuesSupported = useAtomValue(
-    environmentPresentations.serverConfigsAtom,
-    (configs) =>
-      link !== undefined && configs.get(environmentId)?.environment.capabilities.issues === true,
-  );
+  const mode = useLinkedIssueReadMode(environmentId, link !== undefined);
   return useEnvironmentQuery(
-    link && issuesSupported
-      ? issueEnvironment.detail({ environmentId, input: linkedIssueRef(link) }, mountScope)
-      : null,
+    link && mode ? linkedIssueQuery(environmentId, link, mode, mountScope) : null,
   ).data;
 }
 
@@ -57,15 +72,15 @@ export function useSidebarLinkedIssueState(
   environmentId: EnvironmentId,
   links: ReadonlyArray<ThreadIssueLink> | undefined,
 ) {
-  const source = useAtomValue(environmentPresentations.serverConfigsAtom, (configs) => {
-    const capabilities = configs.get(environmentId)?.environment.capabilities;
-    if (!links?.length || capabilities?.issues !== true) return null;
-    return capabilities.issueLinkedState === true ? "linked-state" : "details";
-  });
+  const mode = useLinkedIssueReadMode(environmentId, Boolean(links?.length));
+  const linkedStateSupported = useAtomValue(
+    environmentPresentations.serverConfigsAtom,
+    (configs) => configs.get(environmentId)?.environment.capabilities.issueLinkedState === true,
+  );
   const aggregate =
-    !links?.length || source === null
+    !links?.length || !mode
       ? emptySidebarIssueState
-      : source === "linked-state"
+      : linkedStateSupported
         ? Atom.map(
             issueEnvironment.linkedState({ environmentId, input: linkedStateInput(links) }),
             (result) => selectEnvironmentQueryData(result)?.state ?? null,
@@ -75,12 +90,7 @@ export function useSidebarLinkedIssueState(
               links.map(
                 (link) =>
                   selectEnvironmentQueryData(
-                    get(
-                      issueEnvironment.detail(
-                        { environmentId, input: linkedIssueRef(link) },
-                        "sidebar",
-                      ),
-                    ),
+                    get(linkedIssueQuery(environmentId, link, mode, "sidebar")),
                   )?.state,
               ),
             ),

@@ -28,8 +28,8 @@ import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
-import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as ClaudeAdapter from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import * as CodexAdapter from "../orchestration-v2/Adapters/CodexAdapter.ts";
 import { makeClaudeScopedLimitNames } from "../provider/claudeUsageLimits.ts";
 import { startMcpHoldingProxy, type McpHoldingProxy } from "./mcpHoldingProxy.ts";
 import {
@@ -60,7 +60,7 @@ interface InstanceCreateInput {
 
 interface HeldSession {
   readonly descriptor: HeldSessionDescriptor;
-  readonly runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
   readonly scope: Scope.Closeable;
   readonly log: RetainedEvents;
   readonly threadIds: Set<ThreadId>;
@@ -71,7 +71,7 @@ interface HeldSession {
   endFailure: string | null;
 }
 
-const encodeAdapterError = Schema.encodeUnknownSync(ProviderAdapter.ProviderAdapterV2Error);
+const encodeAdapterError = Schema.encodeUnknownSync(ProviderAdapter.ProviderAdapterError);
 
 export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
   const bootstrap = fromWire(
@@ -88,8 +88,8 @@ export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
   const continuationsLayer = ProviderContinuationRequests.layer;
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
-      ClaudeAdapterV2.layerQueryRunner,
-      CodexAdapterV2.layerAppServerClientFactory,
+      ClaudeAdapter.layerQueryRunner,
+      CodexAdapter.layerAppServerClientFactory,
       IdAllocator.layer,
       mcpSessionsLayer,
       continuationsLayer,
@@ -115,7 +115,7 @@ export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
   );
   const holderScope = await runtime.runPromise(Scope.make());
   const sessions = new Map<string, HeldSession>();
-  const adapters = new Map<string, Promise<ProviderAdapter.ProviderAdapterV2["Service"]>>();
+  const adapters = new Map<string, Promise<ProviderAdapter.ProviderAdapter["Service"]>>();
   const mcpConfigs = new Map<ThreadId, McpProviderSessionConfig>();
   let connection: NodeNet.Socket | null = null;
   let proxy: McpHoldingProxy | null = null;
@@ -204,16 +204,16 @@ export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
         const input = instance.input as never;
         if (instance.driver === ProviderDriverKind.make("claudeAgent")) {
           const scopedLimitNames = yield* makeClaudeScopedLimitNames;
-          return yield* ClaudeAdapterV2.createClaudeAdapterV2(input, {
+          return yield* ClaudeAdapter.createClaudeAdapter(input, {
             scopedLimitNames,
             onUsageLimits: onUsageLimits as never,
           });
         }
-        return yield* CodexAdapterV2.createCodexAdapterV2(input, {
+        return yield* CodexAdapter.createCodexAdapter(input, {
           onUsageLimits: onUsageLimits as never,
         });
       }).pipe(Effect.provideService(Scope.Scope, holderScope)) as Effect.Effect<
-        ProviderAdapter.ProviderAdapterV2["Service"],
+        ProviderAdapter.ProviderAdapter["Service"],
         unknown,
         never
       >,
@@ -224,7 +224,7 @@ export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
   };
 
   const describe = (
-    runtimeSession: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+    runtimeSession: ProviderAdapter.ProviderAdapterSessionRuntime,
   ): HeldSessionDescriptor => ({
     providerSessionId: runtimeSession.providerSessionId,
     instanceId: runtimeSession.instanceId,
@@ -296,8 +296,8 @@ export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
           adapter
             .openSession(message.input)
             .pipe(Effect.provideService(Scope.Scope, scope)) as Effect.Effect<
-            ProviderAdapter.ProviderAdapterV2SessionRuntime,
-            ProviderAdapter.ProviderAdapterV2Error,
+            ProviderAdapter.ProviderAdapterSessionRuntime,
+            ProviderAdapter.ProviderAdapterError,
             never
           >,
         );

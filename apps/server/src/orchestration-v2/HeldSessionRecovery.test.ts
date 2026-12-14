@@ -1,6 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { planHeldSession, unfinishedRuns, type RecoveringRun } from "./HeldSessionRecovery.ts";
 
@@ -17,7 +17,7 @@ const turn = (runAttemptId: string) => ({
   event: {
     type: "provider_turn.updated",
     providerTurn: { id: "turn:1", runAttemptId },
-  } as unknown as ProviderAdapterV2Event,
+  } as unknown as ProviderAdapterEvent,
 });
 const snapshot = (retained: ReadonlyArray<ReturnType<typeof turn>>, truncated = false) => ({
   truncated,
@@ -55,7 +55,7 @@ it("doesn't count a turn that ended during the outage as busy", () => {
       type: "turn.terminal",
       providerThreadId: "provider-thread:1",
       runOrdinal: 1,
-    } as unknown as ProviderAdapterV2Event,
+    } as unknown as ProviderAdapterEvent,
   };
   const resume = [{ threadId, run: run("running") }];
   assert.lengthOf(unfinishedRuns({ retained: [turn("attempt:1")] }, resume), 1);

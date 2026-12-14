@@ -38,6 +38,8 @@ import {
   type IssueScopeRef,
   type IssueSetStateInput,
   type IssueState,
+  type IssueSummariesInput,
+  type IssueSummary,
   type IssueTemplateList,
   type IssueTrackerSummary,
   type IssueTrackerProjectBinding,
@@ -214,6 +216,9 @@ export class IssueService extends Context.Service<
   IssueService,
   {
     readonly list: (input: IssueListInput) => Effect.Effect<IssueListResult, IssueError>;
+    readonly summaries: (
+      input: IssueSummariesInput,
+    ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
     /** One state for all the issues a thread links, kept far longer than a detail. */
     readonly linkedState: (
@@ -728,6 +733,20 @@ const make = Effect.gen(function* () {
     capabilities: project.api.capabilities,
   });
 
+  const summaries = Effect.fn("IssueService.summaries")(function* (input: IssueSummariesInput) {
+    const project = yield* requireProject(input);
+    const read = project.api.getIssueSummaries;
+    if (!read) return yield* unsupported("summaries", "reading linked issues together");
+    const { tracker, host, scope } = project;
+    const items = yield* read({
+      cwd: project.project.workspaceRoot,
+      host,
+      scope,
+      keys: input.keys,
+    }).pipe(Effect.mapError(toIssueError("summaries")));
+    return items.map((item) => ({ ...item, tracker, host, scope }));
+  });
+
   const detail: IssueService["Service"]["detail"] = (input) =>
     requireProject(input).pipe(
       Effect.tap((project) =>
@@ -1158,6 +1177,7 @@ const make = Effect.gen(function* () {
 
   return IssueService.of({
     list,
+    summaries,
     detail: traced("detail", detail),
     linkedState: traced("linkedState", linkedState),
     linkMetadata: traced("linkMetadata", linkMetadata),

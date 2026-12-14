@@ -1,14 +1,14 @@
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 export interface RetainedEvent {
   readonly seq: number;
-  readonly event: ProviderAdapterV2Event;
+  readonly event: ProviderAdapterEvent;
 }
 
 /** Past this a session can't be replayed, so a restart falls back to normal recovery. */
 export const MAX_RETAINED_BYTES = 128 * 1024 * 1024;
 
-function entityKey(event: ProviderAdapterV2Event): string | null {
+function entityKey(event: ProviderAdapterEvent): string | null {
   switch (event.type) {
     case "provider_session.updated":
       return "session";
@@ -42,13 +42,13 @@ function entityKey(event: ProviderAdapterV2Event): string | null {
 export class RetainedEvents {
   private readonly entries = new Map<
     string,
-    { seq: number; event: ProviderAdapterV2Event; size: number }
+    { seq: number; event: ProviderAdapterEvent; size: number }
   >();
   private bytes = 0;
   ackedSeq = 0;
   truncated = false;
 
-  add(seq: number, event: ProviderAdapterV2Event, size: number): void {
+  add(seq: number, event: ProviderAdapterEvent, size: number): void {
     // Live output is never stored by the server, so it has nothing to replay.
     if (event.type === "command_output.delta") return;
     const key = entityKey(event) ?? `seq:${seq}`;

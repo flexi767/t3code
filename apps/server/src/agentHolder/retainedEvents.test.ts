@@ -1,11 +1,11 @@
 import { assert, it } from "@effect/vitest";
-import type { ProviderAdapterV2Event } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { AckTracker, MAX_RETAINED_BYTES, RetainedEvents } from "./retainedEvents.ts";
 
 const item = (id: string, text: string) =>
-  ({ type: "turn_item.updated", turnItem: { id, text } }) as unknown as ProviderAdapterV2Event;
-const terminal = { type: "turn.terminal" } as unknown as ProviderAdapterV2Event;
+  ({ type: "turn_item.updated", turnItem: { id, text } }) as unknown as ProviderAdapterEvent;
+const terminal = { type: "turn.terminal" } as unknown as ProviderAdapterEvent;
 
 it("keeps each entity's newest state in first-seen order and every terminal event", () => {
   const events = new RetainedEvents();
@@ -14,7 +14,7 @@ it("keeps each entity's newest state in first-seen order and every terminal even
   events.add(3, item("a", "newest"), 10);
   events.add(4, terminal, 10);
   events.add(5, terminal, 10);
-  events.add(6, { type: "command_output.delta" } as unknown as ProviderAdapterV2Event, 10);
+  events.add(6, { type: "command_output.delta" } as unknown as ProviderAdapterEvent, 10);
   assert.deepStrictEqual(
     events.snapshot().map(({ seq }) => seq),
     [3, 2, 4, 5],

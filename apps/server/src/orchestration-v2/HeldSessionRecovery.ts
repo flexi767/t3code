@@ -86,7 +86,7 @@ export const unfinishedRuns = (
 };
 
 interface PendingResume {
-  readonly exposedRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime;
+  readonly exposedRuntime: ProviderAdapter.ProviderAdapterSessionRuntime;
   readonly snapshot: HeldSessionSnapshot;
   readonly resume: ReadonlyArray<{ readonly threadId: ThreadId; readonly run: RecoveringRun }>;
 }

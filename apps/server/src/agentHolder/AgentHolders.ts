@@ -50,7 +50,7 @@ export class AgentHolderError extends Schema.TaggedError<AgentHolderError>()("Ag
   }
 }
 
-const decodeAdapterError = Schema.decodeUnknownSync(ProviderAdapter.ProviderAdapterV2Error);
+const decodeAdapterError = Schema.decodeUnknownSync(ProviderAdapter.ProviderAdapterError);
 
 type PendingCall = {
   readonly resolve: (value: unknown) => void;
@@ -61,13 +61,13 @@ interface HolderConnection {
   readonly version: string;
   readonly call: (
     message: Record<string, unknown>,
-  ) => Effect.Effect<unknown, AgentHolderError | ProviderAdapter.ProviderAdapterV2Error>;
+  ) => Effect.Effect<unknown, AgentHolderError | ProviderAdapter.ProviderAdapterError>;
   readonly send: (message: Record<string, unknown>) => void;
   readonly sessionQueues: Map<
     string,
     Queue.Queue<
-      { seq: number; event: ProviderAdapter.ProviderAdapterV2Event },
-      ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+      { seq: number; event: ProviderAdapter.ProviderAdapterEvent },
+      ProviderAdapter.ProviderAdapterError | Cause.Done
     >
   >;
   readonly close: () => void;
@@ -81,20 +81,20 @@ export interface HeldRuntimeControl {
   /** True when the holder runs another build, so its session mustn't take a new turn. */
   readonly stale: boolean;
   readonly acks: AckTracker;
-  readonly seqOf: (event: ProviderAdapter.ProviderAdapterV2Event) => number | undefined;
-  readonly markSeq: (event: ProviderAdapter.ProviderAdapterV2Event, seq: number) => void;
+  readonly seqOf: (event: ProviderAdapter.ProviderAdapterEvent) => number | undefined;
+  readonly markSeq: (event: ProviderAdapter.ProviderAdapterEvent, seq: number) => void;
   /** Forward an acknowledged position; `settled` also frees that turn's retained events. */
   readonly flushAck: (settledThrough?: number) => void;
   /** After this the scope's close leaves the session running in the holder. */
   readonly detach: () => void;
 }
 
-export type HeldRuntime = ProviderAdapter.ProviderAdapterV2SessionRuntime & {
+export type HeldRuntime = ProviderAdapter.ProviderAdapterSessionRuntime & {
   readonly held: HeldRuntimeControl;
 };
 
 export const heldControl = (
-  runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime,
+  runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
 ): HeldRuntimeControl | undefined => (runtime as Partial<HeldRuntime>).held;
 
 // oxlint-disable-next-line t3code/prefer-effect-fn -- One proxy per session; the socket call spans carry the tracing.
@@ -110,8 +110,8 @@ const makeHeldRuntime = (input: {
     const { connection, descriptor } = input;
     const sessionId = descriptor.providerSessionId;
     const queue = yield* Queue.unbounded<
-      { seq: number; event: ProviderAdapter.ProviderAdapterV2Event },
-      ProviderAdapter.ProviderAdapterV2Error | Cause.Done
+      { seq: number; event: ProviderAdapter.ProviderAdapterEvent },
+      ProviderAdapter.ProviderAdapterError | Cause.Done
     >();
     connection.sessionQueues.set(sessionId, queue);
     let detached = false;
@@ -158,7 +158,7 @@ const makeHeldRuntime = (input: {
                 }),
               ),
           }),
-        ) as Effect.Effect<never, ProviderAdapter.ProviderAdapterV2Error>;
+        ) as Effect.Effect<never, ProviderAdapter.ProviderAdapterError>;
 
     const forward = <I>(method: string, threadIdOf?: (input: I) => ThreadId | undefined) =>
       descriptor.methods.includes(method)
@@ -250,8 +250,8 @@ const makeHeldRuntime = (input: {
       held: {
         stale: input.stale,
         acks,
-        seqOf: (event: ProviderAdapter.ProviderAdapterV2Event) => eventSeqs.get(event),
-        markSeq: (event: ProviderAdapter.ProviderAdapterV2Event, seq: number) => {
+        seqOf: (event: ProviderAdapter.ProviderAdapterEvent) => eventSeqs.get(event),
+        markSeq: (event: ProviderAdapter.ProviderAdapterEvent, seq: number) => {
           eventSeqs.set(event, seq);
         },
         flushAck: (settledThrough?: number) => {
@@ -288,8 +288,8 @@ export const AgentHolders = Context.Reference<{
   /** Routes a holdable instance's sessions through the holder while the setting is on. */
   readonly wrap: (
     instance: HoldableInstance,
-    adapter: ProviderAdapter.ProviderAdapterV2["Service"],
-  ) => ProviderAdapter.ProviderAdapterV2["Service"];
+    adapter: ProviderAdapter.ProviderAdapter["Service"],
+  ) => ProviderAdapter.ProviderAdapter["Service"];
   /** Finds holders from earlier server processes; every session still in one is returned. */
   readonly reattach: Effect.Effect<ReadonlyArray<AdoptableSession>>;
   /** Threads whose agents outlive this server, which recovery and shutdown must leave alone. */
@@ -565,8 +565,8 @@ export const layer = Layer.effect(
 
     const wrap = (
       instance: HoldableInstance,
-      adapter: ProviderAdapter.ProviderAdapterV2["Service"],
-    ): ProviderAdapter.ProviderAdapterV2["Service"] => {
+      adapter: ProviderAdapter.ProviderAdapter["Service"],
+    ): ProviderAdapter.ProviderAdapter["Service"] => {
       if (instance.onUsageLimits !== undefined) {
         usageHooks.set(instance.instanceId, instance.onUsageLimits);
       }
