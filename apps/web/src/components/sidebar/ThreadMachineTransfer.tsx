@@ -6,6 +6,7 @@ import {
   type EnvironmentMachineKind,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { textDirection } from "~/textDirection";
 import { useServerConfigs } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { sessionMachineLabel } from "../../lib/sessionLabels";
@@ -97,7 +98,9 @@ export function ThreadMachineTransfer({
           kind={kind}
           className={detail ? "size-3 shrink-0" : "size-3.5 shrink-0"}
         />
-        <span className="truncate">{name}</span>
+        <span className="truncate" dir={textDirection(name)}>
+          {name}
+        </span>
       </MenuTrigger>
       {open ? (
         <MenuPopup
