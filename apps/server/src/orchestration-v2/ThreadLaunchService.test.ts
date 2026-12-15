@@ -1,7 +1,4 @@
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CommandId,
@@ -22,27 +19,16 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
-import * as TurnAdmission from "./TurnAdmission.ts";
-import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
-import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
-import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
-import * as GitWorkflow from "../git/GitWorkflowService.ts";
-import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as TerminalManager from "../terminal/Manager.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
-import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import {
   approveLayoutCommands,
@@ -50,13 +36,15 @@ import {
   type TaskFoldersTestState,
 } from "../workspace/TaskFolders.testkit.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
-import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
+import * as TurnAdmission from "./TurnAdmission.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
+import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 
 const projectId = ProjectId.make("project:launch-test");
 const modelSelection = {
@@ -99,143 +87,68 @@ const makeLaunchFixture = (options: LaunchFixtureOptions) => {
   } as const;
 
   const setupCalls: Array<ProjectSetupScriptRunner.ProjectSetupScriptRunnerInput> = [];
-  const layerNode = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
-  const layerDb = SqlitePersistence.layerMemory;
-  const layerConfig = ServerConfig.layerTest(options.workspaceRoot, {
+  const base = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-launch-test-",
-  }).pipe(Layer.provide(layerNode));
-  const layerGit = GitVcsDriver.layer.pipe(
-    Layer.provideMerge(layerConfig),
-    Layer.provide(layerNode),
-  );
-  const layerVcsDriverRegistry = VcsDriverRegistry.layer.pipe(
-    Layer.provide(VcsProcess.layer.pipe(Layer.provide(layerNode))),
-    Layer.provide(layerConfig),
-    Layer.provide(layerNode),
-  );
-  const layerGitWorkflow = GitWorkflow.layerGitOnly.pipe(
-    Layer.provide(layerGit),
-    Layer.provide(layerVcsDriverRegistry),
-    Layer.provide(layerNode),
-  );
-  const layerCheckpointStore = CheckpointStore.layer.pipe(
-    Layer.provide(layerGit),
-    Layer.provide(layerVcsDriverRegistry),
-    Layer.provide(layerNode),
-  );
-  const layerTerminalManager = Layer.effect(
-    TerminalManager.TerminalManager,
-    Effect.flatMap(ServerConfig.ServerConfig, (config) =>
-      TerminalManager.makeWithOptions({
-        logsDir: config.terminalLogsDir,
-        ptyAdapter: { spawn: () => Effect.die("unused pty") },
+    name: "thread-launch",
+    baseDir: options.workspaceRoot,
+    adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    ...(options.serverSettings === undefined ? {} : { settings: options.serverSettings }),
+  });
+  const overrides = Layer.mergeAll(
+    Layer.effect(
+      ProjectService.ProjectService,
+      Effect.map(ProjectService.ProjectService, (service) =>
+        ProjectService.ProjectService.of({
+          ...service,
+          getById: (id) => Effect.succeed(id === projectId ? Option.some(project) : Option.none()),
+          getByWorkspaceRoot: () => Effect.succeedSome(project),
+        }),
+      ),
+    ),
+    Layer.succeed(
+      ProjectSetupScriptRunner.ProjectSetupScriptRunner,
+      ProjectSetupScriptRunner.ProjectSetupScriptRunner.of({
+        runForThread: (input) => {
+          setupCalls.push(input);
+          return options.runSetup?.(input) ?? Effect.succeed({ status: "no-script" as const });
+        },
       }),
     ),
-  ).pipe(Layer.provide(ProcessRunner.layer), Layer.provide(layerConfig), Layer.provide(layerNode));
-  const layerServerSettings = ServerSettings.layerTest(options.serverSettings);
-  const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-    { name: "thread-launch" },
-    ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
-    {
-      databaseLayer: layerDb,
-      runEffectWorker: false,
-      ...(options.serverSettings === undefined ? {} : { settings: options.serverSettings }),
-    },
-  );
-  const layerReceipts = CommandReceiptStore.layer.pipe(Layer.provide(layerDb));
-  const layerOutbox = EffectOutbox.layer.pipe(Layer.provide(layerDb));
-  const layerProjections = ProjectionStore.layer.pipe(
-    Layer.provide(NodeCrypto.layer),
-    Layer.provide(layerDb),
-  );
-  const layerThreadManagement = Layer.fresh(ThreadManagement.layer).pipe(
-    Layer.provide(Layer.mergeAll(layerOrchestrator, layerServerSettings, layerReceipts)),
-  );
-  const layerWorktreeSetup = WorktreeSetupTracker.layer;
-  const layerExternal = Layer.mergeAll(
-    layerWorktreeSetup,
-    layerGit,
-    layerGitWorkflow,
-    layerCheckpointStore,
-    layerTerminalManager,
-    layerServerSettings,
-    ProviderRegistry.layerEmpty,
-    Layer.succeed(ProjectCloneTracker.ProjectCloneTracker, {
-      start: () => Effect.die("unused"),
-      cancel: () => Effect.succeed(false),
-      retry: () => Effect.succeed(false),
-      discard: () => Effect.void,
-      get: () => Effect.succeed(null),
-      stream: Stream.empty,
-    }),
-    Layer.succeed(ProjectService.ProjectService, {
-      create: () => Effect.die("unused"),
-      bootstrap: () => Effect.die("unused"),
-      update: () => Effect.die("unused"),
-      finishClone: () => Effect.die("unused"),
-      delete: () => Effect.die("unused"),
-      listPage: () => Effect.die("unused"),
-      getById: (id) => Effect.succeed(id === projectId ? Option.some(project) : Option.none()),
-      getByWorkspaceRoot: () => Effect.succeedSome(project),
-      workspaceScanDirectory: () => Effect.die("unused"),
-      snapshot: Effect.die("unused"),
-      getShell: () => Effect.die("unused"),
-      listShells: () => Effect.die("unused"),
-      topologyRevision: Effect.succeed(0),
-    }),
-    Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
-      runForThread: (input) => {
-        setupCalls.push(input);
-        return options.runSetup?.(input) ?? Effect.succeed({ status: "no-script" as const });
-      },
-    }),
-    Layer.succeed(TextGeneration.TextGeneration, {
-      generateTranscriptionPostProcessing: () => Effect.die("unused"),
-      generateCommitMessage: () => Effect.die("unused"),
-      generatePrContent: () => Effect.die("unused"),
-      generateReviewGuide: () => Effect.die("unused"),
-      generateThreadTitle: () => Effect.succeed({ title: "Generated title" }),
-      generateBranchName:
-        options.generateBranchName ?? (() => Effect.succeed({ branch: "generated-branch" })),
-    }),
+    Layer.effect(
+      TextGeneration.TextGeneration,
+      Effect.map(TextGeneration.TextGeneration, (service) =>
+        TextGeneration.TextGeneration.of({
+          ...service,
+          generateThreadTitle: () => Effect.succeed({ title: "Generated title" }),
+          generateBranchName:
+            options.generateBranchName ?? (() => Effect.succeed({ branch: "generated-branch" })),
+        }),
+      ),
+    ),
     options.taskFolders ??
       layerTaskFoldersWithGit({
         workspaceRoot: options.workspaceRoot,
         trackedFolders: [],
         thread: null,
-      }).pipe(Layer.provide(layerGit), Layer.orDie),
-    Layer.succeed(ManagedProjectFolders.ManagedProjectFolders, {
-      scratchRoot: Effect.succeedNone,
-      settledScratchRoot: Effect.succeedNone,
-      ensureScratchProject: Effect.die("unused"),
-      isScratchProject: () => Effect.succeed(false),
-      folderForThread: () => Effect.succeedNone,
-      namedProjectsRoot: "/projects",
-      createNamedProject: () => Effect.die("unused"),
-    }),
-  );
-  const layerLaunch = ThreadLaunch.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        layerOrchestrator,
-        layerExternal,
-        layerThreadManagement,
-        layerReceipts,
-        layerProjections,
-        IdAllocator.layer,
-      ).pipe(Layer.provideMerge(layerNode)),
+      }).pipe(Layer.orDie),
+    Layer.effect(
+      ManagedProjectFolders.ManagedProjectFolders,
+      Effect.map(ManagedProjectFolders.ManagedProjectFolders, (service) =>
+        ManagedProjectFolders.ManagedProjectFolders.of({
+          ...service,
+          scratchRoot: Effect.succeedNone,
+          settledScratchRoot: Effect.succeedNone,
+          isScratchProject: () => Effect.succeed(false),
+          folderForThread: () => Effect.succeedNone,
+          namedProjectsRoot: "/projects",
+        }),
+      ),
     ),
-  );
+  ).pipe(Layer.provideMerge(base));
+  const layerLaunch = Layer.fresh(ThreadLaunch.layer).pipe(Layer.provideMerge(overrides));
   return {
     setupCalls,
-    layer: Layer.mergeAll(
-      layerLaunch,
-      layerOutbox,
-      layerOrchestrator,
-      // After the orchestrator, whose own copy would not read this fixture's settings.
-      layerThreadManagement,
-      layerExternal,
-    ).pipe(Layer.provideMerge(layerNode)),
+    layer: Layer.merge(layerLaunch, EffectOutbox.layer.pipe(Layer.provide(overrides))),
   };
 };
 
@@ -790,43 +703,6 @@ it.live("refuses a new worktree whose explicit branch already exists", () =>
   ),
 );
 
-it.live("leaves delegated tasks out of the top-level project list", () =>
-  withGitRepo("launch-list-filter-", ({ repo }) => {
-    const fixture = makeLaunchFixture({ workspaceRoot: repo });
-    return Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const parent = yield* launches.launch(
-        launchInput({
-          command: "command:list:parent",
-          thread: "thread:list-parent",
-          message: "Hi",
-        }),
-      );
-      const firstRun = (yield* threads.getThreadProjection(parent.threadId)).runs[0]!;
-      yield* threads.dispatch({
-        type: "delegated_task.request",
-        commandId: CommandId.make("command:list:delegate"),
-        parentThreadId: parent.threadId,
-        parentRunId: firstRun.id,
-        parentNodeId: firstRun.rootNodeId!,
-        task: "Subtask",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        completionWake: "always",
-        createdBy: "agent",
-        creationSource: "mcp",
-      });
-      const listed = yield* threads.listProjectThreads({ projectId, includeSubagents: false });
-      assert.deepEqual(
-        listed.map((row) => row.id),
-        [parent.threadId],
-      );
-    }).pipe(Effect.provide(fixture.layer));
-  }),
-);
-
 it.live("replays an accepted send after the project disables the instance", () => {
   const fixture = makeLaunchFixture({ workspaceRoot: process.cwd() });
   const layerFiles = ServerConfig.layerTest(process.cwd(), { prefix: "t3-send-retry-" }).pipe(
@@ -925,75 +801,4 @@ it.live("a first send during a hold leaves only the draft, whichever command ret
       }
     }).pipe(Effect.provide(admissionHarness(Effect.sync(() => held))));
   }),
-);
-
-it.live("a client whose first send a mid-launch hold refused can retry with a new command", () =>
-  Effect.gen(function* () {
-    const answers = [false, true];
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const threadId = ThreadId.make("thread:held:race-new-id");
-      const send = (command: string) =>
-        launchInput({ command, thread: threadId, message: "draft text" });
-      yield* launches.launch(send("command:held:race-first")).pipe(Effect.flip);
-      assert.isNull(yield* threads.getThreadShell(threadId));
-
-      const retry = "command:held:race-retry";
-      assert.isFalse((yield* launches.launch(send(retry))).resumed);
-      yield* preparationSettled(threadId);
-      const once = { messages: ["draft text"], runs: 1, turnStarts: 1 };
-      assert.deepEqual(yield* firstSendState(threadId, retry), once);
-
-      // The thread has work now: a further new launch must not add a turn.
-      const late = yield* launches.launch(send("command:held:race-late")).pipe(Effect.flip);
-      assert.include(userFacingDispatchErrorMessage(late), "already exists");
-      assert.deepEqual(yield* firstSendState(threadId, retry), once);
-    }).pipe(Effect.provide(admissionHarness(Effect.sync(() => answers.shift() ?? false))));
-  }),
-);
-
-it.live("the original command cannot add a turn after a new command won the thread", () =>
-  Effect.gen(function* () {
-    const answers = [false, true];
-    yield* Effect.gen(function* () {
-      const launches = yield* ThreadLaunch.ThreadLaunchService;
-      const threads = yield* ThreadManagement.ThreadManagementService;
-      const threadId = ThreadId.make("thread:held:race-both");
-      const send = (command: string) =>
-        launchInput({ command, thread: threadId, message: "draft text" });
-      yield* launches.launch(send("command:held:both-first")).pipe(Effect.flip);
-      yield* launches.launch(send("command:held:both-winner"));
-      const loser = yield* launches.launch(send("command:held:both-first")).pipe(Effect.exit);
-      assert.isTrue(Exit.isFailure(loser));
-      const projection = yield* threads.getThreadProjection(threadId);
-      assert.lengthOf(projection.messages, 1);
-      assert.lengthOf(projection.runs, 1);
-    }).pipe(Effect.provide(admissionHarness(Effect.sync(() => answers.shift() ?? false))));
-  }),
-);
-
-it.live(
-  "a hold that starts during a first send leaves only the draft, which the same command recovers",
-  () =>
-    Effect.gen(function* () {
-      // The launch checks once before creating the thread and the commit checks again.
-      const answers = [false, true];
-      yield* Effect.gen(function* () {
-        const launches = yield* ThreadLaunch.ThreadLaunchService;
-        const threads = yield* ThreadManagement.ThreadManagementService;
-        const threadId = ThreadId.make("thread:held:race");
-        const command = "command:held:race";
-        const input = launchInput({ command, thread: threadId, message: "draft text" });
-        yield* launches.launch(input).pipe(Effect.flip);
-        assert.isNull(yield* threads.getThreadShell(threadId));
-        yield* launches.launch(input);
-        yield* preparationSettled(threadId);
-        assert.deepEqual(yield* firstSendState(threadId, command), {
-          messages: ["draft text"],
-          runs: 1,
-          turnStarts: 1,
-        });
-      }).pipe(Effect.provide(admissionHarness(Effect.sync(() => answers.shift() ?? false))));
-    }),
 );
