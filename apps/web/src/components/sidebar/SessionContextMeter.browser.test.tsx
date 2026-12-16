@@ -1,39 +1,21 @@
-import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  type AuthSessionState,
+  type ServerProvider,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { makeThreadFixture } from "../../test-fixtures";
-import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import { threadEnvironment } from "../../state/threads";
 import { SessionContextMeter } from "./SessionContextMeter";
-
-const mocks = vi.hoisted(() => ({ providersValueAtom: vi.fn() }));
-
-vi.mock(import("../../state/server"), async (original) => {
-  const actual = await original();
-  return {
-    ...actual,
-    serverEnvironment: {
-      ...actual.serverEnvironment,
-      providersValueAtom: mocks.providersValueAtom,
-    },
-  };
-});
-vi.mock(import("../../state/session"), async (original) => ({
-  ...(await original()),
-  useEnvironmentScope: () => true,
-}));
-vi.mock("../../state/use-orchestration-command", { spy: true });
-
-function setup(provider: ServerProvider) {
-  const providers = Atom.make<ReadonlyArray<ServerProvider>>([provider]);
-  mocks.providersValueAtom.mockReturnValue(providers);
-  const send = vi.fn().mockResolvedValue(undefined);
-  vi.mocked(useOrchestrationCommand).mockReturnValue(send);
-  return { providers, send };
-}
 
 it("enables sidebar compaction when the Antigravity workspace advertises it", async () => {
   const cwd = "/workspace/project";
@@ -51,7 +33,25 @@ it("enables sidebar compaction when the Antigravity workspace advertises it", as
     skills: [],
     slashCommands: [],
   };
-  const { providers, send } = setup(provider);
+  const providers = Atom.make<ReadonlyArray<ServerProvider>>([provider]);
+  using _providers = vi.spyOn(serverEnvironment, "providersValueAtom").mockReturnValue(providers);
+  using _session = vi.spyOn(environmentSession, "sessionStateAtom").mockReturnValue(
+    Atom.make(
+      AsyncResult.success<AuthSessionState>({
+        authenticated: true,
+        scopes: ["orchestration:operate"],
+        auth: {
+          policy: "remote-reachable",
+          bootstrapMethods: ["one-time-token"],
+          sessionMethods: ["bearer-access-token"],
+          sessionCookieName: "t3_session",
+        },
+      }),
+    ),
+  );
+  using send = vi
+    .spyOn(threadEnvironment.startTurn, "run")
+    .mockReturnValue(Effect.succeed({ sequence: 1 }));
   const modelSelection = { instanceId: provider.instanceId, model: "gemini-4-neon" };
   const thread = makeThreadFixture({ modelSelection });
   await using screen = await render(
@@ -80,7 +80,7 @@ it("enables sidebar compaction when the Antigravity workspace advertises it", as
   );
   await expect.element(compact).not.toHaveAttribute("aria-disabled");
   await userEvent.click(compact);
-  expect(send).toHaveBeenCalledExactlyOnceWith({
+  expect(send).toHaveBeenCalledExactlyOnceWith(appAtomRegistry, {
     environmentId: thread.environmentId,
     input: expect.objectContaining({
       threadId: thread.id,

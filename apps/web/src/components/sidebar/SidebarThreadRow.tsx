@@ -1581,12 +1581,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const contextMeter =
     variantAction === "unsettle" ? null : (
-      <SessionContextMeter
-        thread={thread}
-        driverKind={providerEntry?.driverKind ?? null}
-        modelLabel={selectedModel?.name ?? modelLabel}
-        cwd={gitCwd}
-      />
+      <span className="@container inline-flex h-4 w-10 min-w-0 items-center">
+        <span className="hidden @min-[2.5rem]:inline-flex">
+          <SessionContextMeter
+            thread={thread}
+            driverKind={providerEntry?.driverKind ?? null}
+            modelLabel={selectedModel?.name ?? modelLabel}
+            cwd={gitCwd}
+          />
+        </span>
+      </span>
     );
   const sessionIndicators = (
     <span className="inline-flex h-4 min-w-0 items-center gap-1 overflow-x-clip whitespace-nowrap text-secondary-label text-xs">
