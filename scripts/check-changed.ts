@@ -469,6 +469,35 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     ).pipe(Effect.catch((error) => Effect.succeed({ ok: false, output: error.message })));
   const command = (name: string, args: ReadonlyArray<string>) => ({ name, run: vp(args) });
 
+  // Large upstream merges exceed macOS ARG_MAX. Leave room for the environment and vp wrapper.
+  const format = (paths: ReadonlyArray<string>, check: boolean): Step<never> => {
+    const batches: string[][] = [];
+    let remaining = 0;
+    for (const path of paths) {
+      const size = Buffer.byteLength(path) + 3;
+      if (size > remaining) {
+        batches.push([]);
+        remaining = platform === "win32" ? 24000 : 96000;
+      }
+      batches[batches.length - 1]!.push(path);
+      remaining -= size;
+    }
+    return {
+      name: "format",
+      run: Effect.forEach(
+        batches,
+        (batch) =>
+          vp(["fmt", ...(check ? ["--check"] : []), "--no-error-on-unmatched-pattern", ...batch]),
+        { concurrency: 1 },
+      ).pipe(
+        Effect.map((results) => ({
+          ok: results.every((result) => result.ok),
+          output: results.map((result) => result.output).join("\n"),
+        })),
+      ),
+    };
+  };
+
   // Format changed files before taking the cache baseline and building the check plan so any
   // concurrent edit during formatting is still checked by every step before caching.
   let preResults: Array<{
@@ -479,10 +508,11 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
   if (input.format) {
     const initialPresent = yield* Effect.filter(files, (file) => fs.exists(inRoot(file)));
     if (initialPresent.length > 0) {
-      const formatted = yield* runSteps(
-        [command("format", ["fmt", "--no-error-on-unmatched-pattern", ...initialPresent])],
-        { concurrency: 1, timeoutSeconds, compact: input.compact },
-      );
+      const formatted = yield* runSteps([format(initialPresent, false)], {
+        concurrency: 1,
+        timeoutSeconds,
+        compact: input.compact,
+      });
       if (formatted.every((result) => result.outcome === "pass")) {
         snapshot = yield* inputSnapshot;
         files = yield* listChangedFiles;
@@ -638,9 +668,7 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
 
   const steps: Array<Step<never>> = [
     ...(runPatchCheck ? [{ name: "unused patches", run: checkPatches }] : []),
-    ...(preResults.length === 0 && present.length > 0
-      ? [command("format", ["fmt", "--check", "--no-error-on-unmatched-pattern", ...present])]
-      : []),
+    ...(preResults.length === 0 && present.length > 0 ? [format(present, true)] : []),
     ...(code.length > 0 || affected.length > 0
       ? [
           {
