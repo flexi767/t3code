@@ -115,12 +115,16 @@ function safeAssetPath(root: string, relative: string): string {
   return path;
 }
 
-export function publishMoveFile(path: string, bytes: Uint8Array): void {
+export function publishMoveFile(
+  path: string,
+  bytes: Uint8Array,
+  io: Pick<typeof NodeFS, "writeFileSync" | "unlinkSync"> = NodeFS,
+): void {
   const temporary = `${path}.${NodeCrypto.randomUUID()}.part`;
   try {
     const fd = NodeFS.openSync(temporary, "wx", 0o600);
     try {
-      NodeFS.writeFileSync(fd, bytes);
+      io.writeFileSync(fd, bytes);
       NodeFS.fsyncSync(fd);
     } finally {
       NodeFS.closeSync(fd);
@@ -142,7 +146,7 @@ export function publishMoveFile(path: string, bytes: Uint8Array): void {
     }
   } finally {
     try {
-      if (NodeFS.existsSync(temporary)) NodeFS.unlinkSync(temporary);
+      if (NodeFS.existsSync(temporary)) io.unlinkSync(temporary);
     } catch {
       /* A stale temporary file must not mask the primary publication error. */
     }

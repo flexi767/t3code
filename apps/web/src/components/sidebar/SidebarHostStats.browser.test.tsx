@@ -1,5 +1,7 @@
+import { environmentCatalog } from "../../connection/catalog";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
@@ -13,245 +15,249 @@ import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostStats, type HostProvidersByEnvironment } from "./SidebarHostStats";
 
-const setFactorySetting = vi.hoisted(() => vi.fn(async () => ({ _tag: "Success" })));
-vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => setFactorySetting }));
+import { RegistryContext } from "@effect/atom-react";
+import { secondTick } from "@t3tools/client-runtime/clock";
+import * as Effect from "effect/Effect";
+import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import { environmentPresentations, environmentSummaries } from "../../state/presentation";
+import { serverEnvironment } from "../../state/server";
+import { environmentSession } from "../../state/session";
+import { sessionUsageAtom } from "../../state/sessionUsage";
+import { environmentThreadShells } from "../../state/threads";
 
-vi.mock("../../hooks/useNowSecond", () => ({
-  useNowSecond: () => Date.parse("2026-12-03T19:17:00Z"),
-}));
+const threads = [
+  {
+    environmentId: "s",
+    id: "running",
+    title: "Verify a patch",
+    worktreePath: "/home/ubuntu/.t3/worktrees/caria/agent-issue-51-abc",
+    modelSelection: { instanceId: "antigravity", model: "ag-current" },
+    runtime: {
+      status: "running",
+      activeRunId: "run-2",
+      activityStartedAt: "2026-12-03T19:02:00Z",
+    },
+    workflowRun: {
+      environmentId: "r",
+      runId: "workflow-1",
+      workflow: "CI",
+      step: "Verify",
+    },
+  },
+  {
+    environmentId: "s",
+    id: "worker-52",
+    title: "Idle worker",
+    worktreePath: "/home/ubuntu/.t3/worktrees/caria/agent-issue-52-abc",
+    modelSelection: { instanceId: "antigravity", model: "ag-current" },
+  },
+  {
+    environmentId: "r",
+    id: "needs-input",
+    title: "Decide database migration",
+    runtime: {
+      status: "waiting",
+      activeRunId: "run-1",
+      activityStartedAt: "2026-12-03T19:00:00Z",
+    },
+  },
+  {
+    environmentId: "k",
+    id: "stale",
+    title: "Stale activity",
+    runtime: { status: "running", activeRunId: "run-3" },
+  },
+];
 
-vi.mock("../../state/environments", () => ({
-  useEnvironmentMachines: () => new Map([["m5", "laptop"]]),
-  useEnvironments: () => ({
-    environments: [
-      { environmentId: "r", label: "R", connection: { phase: "connected" } },
-      { environmentId: "s", label: "S", connection: { phase: "connected" } },
-      { environmentId: "k", label: "K", connection: { phase: "offline" } },
-      { environmentId: "r2", label: "R2", connection: { phase: "connected" } },
-      { environmentId: "j", label: "J", connection: { phase: "offline" } },
-      { environmentId: "m3", label: "M3", connection: { phase: "connected" } },
-      { environmentId: "m5", label: "M5", connection: { phase: "connected" } },
-    ],
-  }),
-}));
-
-vi.mock("../../state/entities", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/entities")>()),
-  useThreadShells: (enabled: boolean) =>
-    enabled
-      ? [
-          {
-            environmentId: "s",
-            id: "running",
-            title: "Verify a patch",
-            worktreePath: "/home/ubuntu/.t3/worktrees/caria/agent-issue-51-abc",
-            modelSelection: { instanceId: "antigravity", model: "ag-current" },
-            runtime: {
-              status: "running",
-              activeRunId: "run-2",
-              activityStartedAt: "2026-12-03T19:02:00Z",
-            },
-            workflowRun: {
-              environmentId: "r",
-              runId: "workflow-1",
-              workflow: "CI",
-              step: "Verify",
-            },
-          },
-          {
-            environmentId: "s",
-            id: "worker-52",
-            title: "Idle worker",
-            worktreePath: "/home/ubuntu/.t3/worktrees/caria/agent-issue-52-abc",
-            modelSelection: { instanceId: "antigravity", model: "ag-current" },
-          },
-          {
-            environmentId: "r",
-            id: "needs-input",
-            title: "Decide database migration",
-            runtime: {
-              status: "waiting",
-              activeRunId: "run-1",
-              activityStartedAt: "2026-12-03T19:00:00Z",
-            },
-          },
-          {
-            environmentId: "k",
-            id: "stale",
-            title: "Stale activity",
-            runtime: { status: "running", activeRunId: "run-3" },
-          },
-        ]
-      : [],
-}));
-
-vi.mock("../../state/server", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../state/server")>();
+const blockers = [
+  {
+    runId: "run-1",
+    threadId: "needs-input",
+    title: "Decide database migration",
+    status: "waiting",
+    startedAt: "2026-12-03T19:00:00Z",
+    requestedAt: "2026-12-03T19:00:00Z",
+  },
+];
+function resources(id: string) {
   return {
-    ...actual,
-    serverEnvironment: {
-      ...actual.serverEnvironment,
-      fleetRolloutBlockers: ({ environmentId }: { environmentId: string }) => environmentId,
-      factoryHostActivity: ({ environmentId }: { environmentId: string }) =>
-        environmentId === "r" ? "factory" : null,
-      factoryHostSettings: ({ environmentId }: { environmentId: string }) =>
-        environmentId === "r" ? "settings" : null,
-      liveHostResources: ({ environmentId }: { environmentId: string }) =>
-        environmentId === "m3"
-          ? "legacy-resources"
-          : environmentId === "r"
-            ? "resources-5-15"
-            : "resources",
+    totalMemoryBytes: 16 * 1024 ** 3,
+    availableMemoryBytes: 10 * 1024 ** 3,
+    cpuUtilization: 0.21,
+    diskFreeBytes: 100 * 1024 ** 3,
+    ...(id === "m3"
+      ? {}
+      : {
+          cpuLoadAverage: {
+            ...(id !== "r" ? { oneMinute: 3.25 } : {}),
+            fiveMinutes: 2.5,
+            fifteenMinutes: 1.75,
+          },
+        }),
+    rollout: {
+      version: "1.2.3-preview.20261205.5",
+      phase: "verifying",
+      startedAt: Date.parse("2026-12-03T19:16:00Z"),
     },
   };
-});
-vi.mock("../../state/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/session")>()),
-  useEnvironmentScope: () => true,
-}));
-vi.mock("../../state/sessionUsage", () => ({
-  sessionUsageAtom: (environmentId: string) => `usage:${environmentId}`,
-}));
-vi.mock("../../state/query", () => ({
-  useEnvironmentQuery: (source: string | null) => ({
-    data:
-      source === "r"
-        ? [
-            {
-              runId: "run-1",
-              threadId: "needs-input",
-              title: "Decide database migration",
-              status: "waiting",
-              startedAt: "2026-12-03T19:00:00Z",
-              requestedAt: "2026-12-03T19:00:00Z",
-            },
-          ]
-        : source === "s"
-          ? []
-          : source === "resources" || source === "resources-5-15" || source === "legacy-resources"
-            ? {
-                totalMemoryBytes: 16 * 1024 ** 3,
-                availableMemoryBytes: 10 * 1024 ** 3,
-                cpuUtilization: 0.21,
-                diskFreeBytes: 100 * 1024 ** 3,
-                ...(source === "legacy-resources"
-                  ? {}
-                  : {
-                      cpuLoadAverage: {
-                        ...(source === "resources" ? { oneMinute: 3.25 } : {}),
-                        fiveMinutes: 2.5,
-                        fifteenMinutes: 1.75,
-                      },
-                    }),
-                rollout: {
-                  version: "1.2.3-preview.20261205.5",
-                  phase: "verifying",
-                  startedAt: Date.parse("2026-12-03T19:16:00Z"),
-                },
-              }
-            : source === "settings"
-              ? {
-                  m5: { drain: true, maxRuns: 6, verifySlots: 3 },
-                  r: { drain: false, maxRuns: 8, verifySlots: 3 },
-                }
-              : source === "factory"
-                ? {
-                    version: 1,
-                    supervisors: [{ host: "s", threadId: "running" }],
-                    running: [
-                      {
-                        kind: "verify",
-                        host: "s",
-                        issue: 51,
-                        project: "caria",
-                        startedAt: "2026-12-03T19:03:00Z",
-                      },
-                      {
-                        kind: "landing",
-                        host: "r",
-                        issue: 52,
-                        project: "caria",
-                        startedAt: "2026-12-03T19:04:00Z",
-                        queue: { position: 3, enteredAt: "2026-12-03T19:06:00Z" },
-                      },
-                    ],
-                    waitingLandings: [
-                      {
-                        host: "s",
-                        pid: 3,
-                        issue: 53,
-                        project: "caria",
-                        waitingSince: "2026-12-03T19:12:00Z",
-                      },
-                      {
-                        host: "s",
-                        pid: 4,
-                        issue: 54,
-                        project: "sf",
-                        waitingSince: null,
-                        waitMs: 90_000,
-                      },
-                    ],
-                    failures: [
-                      {
-                        kind: "verify",
-                        host: "s",
-                        id: "verify-1",
-                        issue: 42,
-                        project: "caria",
-                        at: "2026-12-03T19:02:00Z",
-                      },
-                      {
-                        kind: "landing",
-                        host: "r",
-                        id: "42-a",
-                        endEventId: "00000000-0000-4000-8000-000000000004",
-                        issue: 42,
-                        project: "sf",
-                        at: "2026-12-03T19:03:00Z",
-                        durationMs: 302_000,
-                        failureReason: "push refused",
-                      },
-                      {
-                        kind: "verify",
-                        host: "r",
-                        id: "manual-verify",
-                        issue: null,
-                        project: "sf",
-                        at: "2026-12-03T19:03:00Z",
-                        durationMs: 25_600,
-                        failureReason: "test failure",
-                        failedCheck: "src/a11y.test.ts",
-                        tree: "53b213fbab",
-                        scope: "full",
-                      },
-                    ],
-                  }
-                : source === "usage:s"
-                  ? {
-                      threadUsage: [
-                        {
-                          threadId: "running",
-                          costUsd: 12.36,
-                          unpricedRecords: 1,
-                          unsplitCostUsd: 0,
-                          totals: {
-                            uncachedInputTokens: 100,
-                            cachedInputTokens: 0,
-                            cacheCreationTokens: 0,
-                            outputTokens: 20,
-                          },
-                          categoryCostUsd: { input: 1, output: 11.36, cacheRead: 0, cacheWrite: 0 },
-                        },
-                      ],
-                    }
-                  : null,
-    dataUpdatedAt: 1,
-    isPending: false,
-    error: null,
-    refresh: () => {},
-  }),
-}));
+}
+const settings = {
+  m5: { drain: true, maxRuns: 6, verifySlots: 3 },
+  r: { drain: false, maxRuns: 8, verifySlots: 3 },
+};
+const activity = {
+  version: 1,
+  supervisors: [{ host: "s", threadId: "running" }],
+  running: [
+    {
+      kind: "verify",
+      host: "s",
+      issue: 51,
+      project: "caria",
+      startedAt: "2026-12-03T19:03:00Z",
+    },
+    {
+      kind: "landing",
+      host: "r",
+      issue: 52,
+      project: "caria",
+      startedAt: "2026-12-03T19:04:00Z",
+      queue: { position: 3, enteredAt: "2026-12-03T19:06:00Z" },
+    },
+  ],
+  waitingLandings: [
+    {
+      host: "s",
+      pid: 3,
+      issue: 53,
+      project: "caria",
+      waitingSince: "2026-12-03T19:12:00Z",
+    },
+    {
+      host: "s",
+      pid: 4,
+      issue: 54,
+      project: "sf",
+      waitingSince: null,
+      waitMs: 90_000,
+    },
+  ],
+  failures: [
+    {
+      kind: "verify",
+      host: "s",
+      id: "verify-1",
+      issue: 42,
+      project: "caria",
+      at: "2026-12-03T19:02:00Z",
+    },
+    {
+      kind: "landing",
+      host: "r",
+      id: "42-a",
+      endEventId: "00000000-0000-4000-8000-000000000004",
+      issue: 42,
+      project: "sf",
+      at: "2026-12-03T19:03:00Z",
+      durationMs: 302_000,
+      failureReason: "push refused",
+    },
+    {
+      kind: "verify",
+      host: "r",
+      id: "manual-verify",
+      issue: null,
+      project: "sf",
+      at: "2026-12-03T19:03:00Z",
+      durationMs: 25_600,
+      failureReason: "test failure",
+      failedCheck: "src/a11y.test.ts",
+      tree: "53b213fbab",
+      scope: "full",
+    },
+  ],
+};
+const usage = {
+  threadUsage: [
+    {
+      threadId: "running",
+      costUsd: 12.36,
+      unpricedRecords: 1,
+      unsplitCostUsd: 0,
+      totals: {
+        uncachedInputTokens: 100,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 20,
+      },
+      categoryCostUsd: { input: 1, output: 11.36, cacheRead: 0, cacheWrite: 0 },
+    },
+  ],
+};
+function hostRegistry() {
+  const ids = ["r", "s", "k", "r2", "j", "m3", "m5"].map((id) => EnvironmentId.make(id));
+  const seeds: Array<readonly [Atom.Atom<unknown>, unknown]> = [
+    // Keep live catalog discovery from replacing these presentations while the menu is open.
+    [environmentCatalog.catalogAtom, AsyncResult.success({ isReady: true, entries: new Map() })],
+    [
+      environmentPresentations.presentationsAtom,
+      new Map(
+        ids.map((id) => [
+          id,
+          {
+            entry: { target: { _tag: "RelayConnectionTarget", label: id.toUpperCase() } },
+            connection: { phase: id === "j" || id === "k" ? "offline" : "connected" },
+          },
+        ]),
+      ),
+    ],
+    [environmentSummaries.machineByIdAtom, new Map([["m5", "laptop"]])],
+    [environmentThreadShells.threadShellsAtom, threads],
+    ...ids.flatMap((environmentId) => {
+      const request = { environmentId, input: {} };
+      return [
+        [
+          environmentSession.sessionStateAtom(environmentId),
+          AsyncResult.success({
+            authenticated: true,
+            scopes: ["diagnostics:read", "environment:maintain"],
+          }),
+        ],
+        [
+          serverEnvironment.fleetRolloutBlockers(request),
+          AsyncResult.success(environmentId === "r" ? blockers : []),
+        ],
+        [
+          serverEnvironment.liveHostResources(request),
+          AsyncResult.success(resources(environmentId)),
+        ],
+        [
+          sessionUsageAtom(environmentId),
+          AsyncResult.success(environmentId === "s" ? usage : null),
+        ],
+      ] as const;
+    }),
+    [
+      serverEnvironment.factoryHostActivity({
+        environmentId: EnvironmentId.make("r"),
+        input: {},
+      }),
+      AsyncResult.success(activity),
+    ],
+    [
+      serverEnvironment.factoryHostSettings({
+        environmentId: EnvironmentId.make("r"),
+        input: {},
+      }),
+      AsyncResult.success(settings),
+    ],
+  ];
+  const registry = AtomRegistry.make({
+    initialValues: seeds.map(([atom, value]) => [atom, value, { skipInitialRun: true }] as const),
+  });
+  for (const [atom] of seeds) registry.mount(atom);
+  return registry;
+}
 
 describe("SidebarHostStats", () => {
   it("opens stats and links an exact rollout blocker back to its thread", async () => {
@@ -272,14 +278,21 @@ describe("SidebarHostStats", () => {
         ]),
       ],
     ]);
+    using _clock = vi
+      .spyOn(secondTick, "getSnapshot")
+      .mockReturnValue(Date.parse("2026-12-03T19:17:00Z"));
+    const registry = hostRegistry();
+    using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
     await using screen = await render(
-      <SharedTooltipProvider>
-        <SidebarProvider>
-          <SidebarMenu>
-            <SidebarHostStats providersByEnvironment={providersByEnvironment} />
-          </SidebarMenu>
-        </SidebarProvider>
-      </SharedTooltipProvider>,
+      <RegistryContext value={registry}>
+        <SharedTooltipProvider>
+          <SidebarProvider>
+            <SidebarMenu>
+              <SidebarHostStats providersByEnvironment={providersByEnvironment} />
+            </SidebarMenu>
+          </SidebarProvider>
+        </SharedTooltipProvider>
+      </RegistryContext>,
     );
     await userEvent.click(screen.getByRole("button", { name: "Host stats" }));
     const popup = page.getByRole("dialog", { name: "Host stats" });
@@ -421,27 +434,36 @@ describe("SidebarHostStats", () => {
   });
 
   it("drains a host and changes its agents and verifies in the Factory", async () => {
-    setFactorySetting.mockClear();
+    using setFactorySetting = vi
+      .spyOn(serverEnvironment.setFactoryHostSetting, "run")
+      .mockReturnValue(Effect.succeed(null));
+    using _clock = vi
+      .spyOn(secondTick, "getSnapshot")
+      .mockReturnValue(Date.parse("2026-12-03T19:17:00Z"));
+    const registry = hostRegistry();
+    using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
     await using screen = await render(
-      <SharedTooltipProvider>
-        <SidebarProvider>
-          <SidebarMenu>
-            <SidebarHostStats providersByEnvironment={new Map()} />
-          </SidebarMenu>
-        </SidebarProvider>
-      </SharedTooltipProvider>,
+      <RegistryContext value={registry}>
+        <SharedTooltipProvider>
+          <SidebarProvider>
+            <SidebarMenu>
+              <SidebarHostStats providersByEnvironment={new Map()} />
+            </SidebarMenu>
+          </SidebarProvider>
+        </SharedTooltipProvider>
+      </RegistryContext>,
     );
     await userEvent.click(screen.getByRole("button", { name: "Host stats" }));
     const popup = page.getByRole("dialog", { name: "Host stats" });
     await expect.element(popup.getByRole("button", { name: "Resume" })).toBeVisible();
     await userEvent.click(popup.getByRole("button", { name: "Drain" }));
-    expect(setFactorySetting).toHaveBeenLastCalledWith({
+    expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
       environmentId: "r",
       input: { host: "r", setting: "drain", value: true },
     });
     await userEvent.click(popup.getByRole("combobox", { name: "Agents" }).nth(1));
     await userEvent.click(page.getByRole("option", { name: "5", exact: true }));
-    expect(setFactorySetting).toHaveBeenLastCalledWith({
+    expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
       environmentId: "r",
       input: { host: "r", setting: "maxRuns", value: 5 },
     });

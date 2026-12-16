@@ -51,6 +51,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as HttpApi from "effect/http-api/HttpApi";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as ServerConfig from "../config.ts";
+import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
+import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -63,6 +68,7 @@ import {
 import * as OrchestrationHttp from "./http.ts";
 import { OrchestratorProjectionError } from "./Orchestrator.ts";
 import * as ThreadMoveHttp from "./ThreadMoveHttp.ts";
+import * as EventStore from "./EventStore.ts";
 import * as ThreadMoveService from "./ThreadMoveService.ts";
 import { EventSinkV2 } from "./EventSink.ts";
 import * as ProjectStore from "./ProjectStore.ts";
@@ -171,6 +177,7 @@ const serveOrchestrationHttp = (
           ),
         ),
         OrchestrationEventStore.layer,
+        EventStore.layer,
         ProjectStore.layer,
       ).pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
     );
@@ -189,7 +196,17 @@ const serveOrchestrationHttp = (
     const routes = HttpApiBuilder.layer(TranscriptTestApi).pipe(
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(ThreadMoveHttp.layer),
-      Layer.provide(Layer.mock(ThreadMoveService.ThreadMoveService)({})),
+      Layer.provide(ThreadMoveService.layer),
+      Layer.provide(GitWorkflowService.layerGitOnly),
+      Layer.provide(VcsDriverRegistry.layer),
+      Layer.provide(GitVcsDriver.layer),
+      Layer.provide(VcsProcess.layer),
+      Layer.provide(
+        Layer.effect(
+          ServerConfig.ServerConfig,
+          ProviderReplayHarness.makeReplayServerConfig("thread-transcript").pipe(Effect.orDie),
+        ),
+      ),
       Layer.provide(
         Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
           getEnvironmentId: Effect.succeed(environmentId),
@@ -243,7 +260,7 @@ const serveOrchestrationHttp = (
       ),
       Layer.provide(HttpPlatform.layer),
       Layer.provide(Etag.layerWeak),
-      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)),
+      Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
     const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
     yield* Effect.addFinalizer(() => Effect.promise(dispose));
