@@ -30,6 +30,7 @@ import * as ServerConfig from "../config.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ClaudeAdapter from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
 import * as CodexAdapter from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import * as CodexAdapterSupport from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { makeClaudeScopedLimitNames } from "../provider/claudeUsageLimits.ts";
 import { startMcpHoldingProxy, type McpHoldingProxy } from "./mcpHoldingProxy.ts";
 import {
@@ -89,7 +90,7 @@ export const runAgentHolder = async (bootstrapPath: string): Promise<void> => {
   const runtime = ManagedRuntime.make(
     Layer.mergeAll(
       ClaudeAdapter.layerQueryRunner,
-      CodexAdapter.layerAppServerClientFactory,
+      CodexAdapterSupport.layerAppServerClientFactory,
       IdAllocator.layer,
       mcpSessionsLayer,
       continuationsLayer,
