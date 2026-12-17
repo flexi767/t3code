@@ -43,7 +43,7 @@ const EXTRA_OWNERS = [
     ["@t3tools/mobile-nitro"],
   ],
 ];
-const RUST_CRATES = ["resource-monitor", "kde-snap-shot", "hyprland-snap-shot"];
+const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
 
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
@@ -62,7 +62,7 @@ const TEST_ONLY_DEPS = {
 const BUILD_ONLY_DEPS = { t3: ["@t3tools/web"] };
 
 const MOBILE_NATIVE =
-  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//;
+  /^apps\/mobile\/.*\.(swift|kt|kts)$|^apps\/mobile\/(\.swiftlint\.yml|detekt\.yml|\.editorconfig|Brewfile)$|^scripts\/mobile-native-static-check\.ts$|^package\.json$|^\.github\/workflows\/ci\.yml$|^\.github\/scripts\/ci-changes\.cjs$|^\.github\/actions\/ci-changes\//s;
 
 // Startup, migration, settlement, and sidebar paths that decide whether an upgraded user's
 // threads show after launch. Build runs scripts/smoke-desktop-app.ts for them, so they do not
@@ -71,7 +71,7 @@ const DESKTOP_LAUNCH = [
   /^apps\/desktop\/src\/((main|boot|compileCache|serverCompileCache)\.ts$|(app|backend|window)\/)/,
   /^apps\/desktop\/src\/electron\/(ElectronApp|ElectronProtocol|ElectronWindow)\.ts$/,
   /^apps\/web\/src\/((main|AppRoot|appInit)\.tsx|(bootstrap|router)\.ts)$/,
-  /^apps\/web\/src\/.*sidebar/i,
+  /^apps\/web\/src\/.*sidebar/is,
   /^apps\/server\/src\/(bin|binMain|server|serverRuntimeStartup)\.ts$/,
   /^apps\/server\/src\/persistence\/Migrations/,
   /^apps\/server\/src\/orchestration-v2\/((ThreadSettlementService|ProjectionStore)\.ts$|legacy\/)/,
@@ -121,32 +121,34 @@ function readWorkspace() {
 }
 
 // [] means inert; null means unknown and requires every job.
-function ownersOf(file, packages, rustCrate) {
+function ownersOf(file, roots) {
   const extra = EXTRA_OWNERS.flatMap(([pattern, names]) => (pattern.test(file) ? names : []));
   if (INERT.some((pattern) => pattern.test(file))) return extra;
   // A manifest can change dependencies or versions other packages read.
   if (path.posix.basename(file) === "package.json") return null;
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
-  if (rustCrate) return ["@t3tools/scripts", ...extra];
+  if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
 
-  const owner = packages
-    .filter((pkg) => file.startsWith(`${pkg.dir}/`))
-    .sort((a, b) => b.dir.length - a.dir.length)[0];
-  if (owner) return [owner.name, ...extra];
+  let end = file.lastIndexOf("/");
+  while (end > 0) {
+    const owner = roots.get(file.slice(0, end));
+    if (owner) return [owner.name, ...extra];
+    end = file.lastIndexOf("/", end - 1);
+  }
   return extra.length > 0 ? extra : null;
 }
 
 function decide(files, packages, full) {
   const all = new Set(packages.map((pkg) => pkg.name));
+  const roots = new Map(packages.map((pkg) => [pkg.dir, pkg]));
   let affected = new Set();
   let everything = full || files === null;
-  const changedRustCrates = new Set();
+  let rust = false;
 
   for (const file of files ?? []) {
-    const rustCrate = RUST_CRATES.find((crate) => file.startsWith(`native/${crate}/`));
-    if (rustCrate) changedRustCrates.add(rustCrate);
-    const owners = ownersOf(file, packages, rustCrate);
+    if (RUST.test(file)) rust = true;
+    const owners = ownersOf(file, roots);
     if (owners === null) {
       everything = true;
       console.error(`Runs everything: ${file}`);
@@ -185,7 +187,6 @@ function decide(files, packages, full) {
     files.some(
       (file) => !/\.test\.tsx?$/.test(file) && DESKTOP_LAUNCH.some((pattern) => pattern.test(file)),
     );
-  const rustCrates = RUST_CRATES.filter((crate) => everything || changedRustCrates.has(crate));
 
   return {
     affected: [...affected].sort(),
@@ -197,8 +198,7 @@ function decide(files, packages, full) {
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
       test_web: has("@t3tools/web"),
       test_server: has("t3"),
-      rust: rustCrates.length > 0,
-      rust_crates: rustCrates.join(" "),
+      rust: everything || rust,
       release_smoke: scriptsChanged,
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
@@ -208,12 +208,13 @@ function decide(files, packages, full) {
 function main() {
   const args = process.argv.slice(2);
   const pathsIndex = args.indexOf("--paths");
+  // NUL-separated (`git diff -z`): newline-separated output quotes unusual paths.
   const files =
     pathsIndex === -1
       ? null
       : fs
           .readFileSync(args[pathsIndex + 1], "utf8")
-          .split("\n")
+          .split("\0")
           .filter(Boolean);
   const { affected, outputs } = decide(files, readWorkspace(), args.includes("--full"));
 

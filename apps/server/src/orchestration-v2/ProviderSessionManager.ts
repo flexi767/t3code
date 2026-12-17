@@ -385,11 +385,15 @@ interface LiveSessionEntry {
   readonly runtime: ProviderAdapter.ProviderAdapterSessionRuntime;
   readonly exposedRuntime: ProviderAdapter.ProviderAdapterSessionRuntime;
   readonly eventSubscribers: Ref.Ref<ReadonlyMap<number, SessionSubscriber>>;
+  readonly preparingCompactions: Ref.Ref<number>;
+  /** Native ids of prepared copies not yet applied or discarded. */
+  readonly readyCompactions: Ref.Ref<ReadonlySet<string>>;
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
   /** Increases with every open, so a late release can tell a replacement took its session id. */
   readonly openGeneration: number;
   readonly requestIdleRelease: Deferred.Deferred<void> | undefined;
+  readonly superseded: Deferred.Deferred<void> | undefined;
   readonly busyTurns: ReadonlySet<string>;
   readonly idleFiber: Fiber.Fiber<unknown, unknown> | null;
   readonly pinnedSinceMs: number | null;
@@ -2014,6 +2018,9 @@ export const layerWithOptions = (
           const hasPendingWork =
             hasPendingRuntimeWork ||
             hasListeningAgentServer ||
+            // Releasing the session drops its background copies, while preparing and once ready.
+            (yield* Ref.get(entry.preparingCompactions)) > 0 ||
+            (yield* Ref.get(entry.readyCompactions)).size > 0 ||
             // Closing now would skip the archive of a child whose parent has not taken its result.
             Option.isSome(
               yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
@@ -2869,8 +2876,21 @@ export const layerWithOptions = (
       const decorateRuntime = (
         runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
         eventSubscribers: LiveSessionEntry["eventSubscribers"],
+        preparingCompactions: LiveSessionEntry["preparingCompactions"],
+        readyCompactions: LiveSessionEntry["readyCompactions"],
       ): ProviderAdapter.ProviderAdapterSessionRuntime => {
         const providerSessionId = runtime.providerSessionId;
+        const prepareCompaction = runtime.prepareCompaction;
+        const applyPreparedCompaction = runtime.applyPreparedCompaction;
+        const discardPreparedCompaction = runtime.discardPreparedCompaction;
+        const releaseReadyCompaction = (
+          prepared: ProviderAdapter.ProviderAdapterPreparedCompaction,
+        ) =>
+          Ref.update(readyCompactions, (ready) => {
+            const next = new Set(ready);
+            next.delete(prepared.nativeThreadId);
+            return next;
+          });
         const subscribeEvents = (accept?: SessionSubscriber["accept"]) =>
           makeEventSubscription(eventSubscribers, runtime, accept);
         const turnMetrics = (operation: string, model?: string) =>
@@ -3095,6 +3115,42 @@ export const layerWithOptions = (
                     runtime.compactThread!(input).pipe(
                       turnMetrics("compact", input.modelSelection.model),
                     ),
+                  ),
+              }),
+          ...(prepareCompaction === undefined
+            ? {}
+            : {
+                prepareCompaction: (input) =>
+                  Effect.acquireUseRelease(
+                    Ref.update(preparingCompactions, (count) => count + 1),
+                    () =>
+                      prepareCompaction(input).pipe(
+                        // Only an applied or discarded copy says it is done. Pi's extension takes its copy unseen.
+                        Effect.tap((prepared) =>
+                          prepared === null || applyPreparedCompaction === undefined
+                            ? Effect.void
+                            : Ref.update(readyCompactions, (ready) =>
+                                new Set(ready).add(prepared.nativeThreadId),
+                              ),
+                        ),
+                      ),
+                    () => Ref.update(preparingCompactions, (count) => count - 1),
+                  ),
+              }),
+          ...(applyPreparedCompaction === undefined
+            ? {}
+            : {
+                applyPreparedCompaction: (input) =>
+                  applyPreparedCompaction(input).pipe(
+                    Effect.ensuring(releaseReadyCompaction(input.prepared)),
+                  ),
+              }),
+          ...(discardPreparedCompaction === undefined
+            ? {}
+            : {
+                discardPreparedCompaction: (prepared) =>
+                  discardPreparedCompaction(prepared).pipe(
+                    Effect.ensuring(releaseReadyCompaction(prepared)),
                   ),
               }),
           steerTurn: (input) =>
@@ -3695,7 +3751,14 @@ export const layerWithOptions = (
           const eventSubscribers = yield* Ref.make<ReadonlyMap<number, SessionSubscriber>>(
             new Map(),
           );
-          const exposedRuntime = decorateRuntime(input.runtime, eventSubscribers);
+          const preparingCompactions = yield* Ref.make(0);
+          const readyCompactions = yield* Ref.make<ReadonlySet<string>>(new Set());
+          const exposedRuntime = decorateRuntime(
+            input.runtime,
+            eventSubscribers,
+            preparingCompactions,
+            readyCompactions,
+          );
           const entry: LiveSessionEntry = {
             attachedThreadIds: new Set(input.threadIds),
             // Empty means the next turn resumes each thread, which a loaded thread tolerates.
@@ -3706,6 +3769,9 @@ export const layerWithOptions = (
                 .supportsMultipleProviderThreadsPerSession,
             viewedIdlePolicy: undefined,
             requestIdleRelease: undefined,
+            superseded: undefined,
+            preparingCompactions,
+            readyCompactions,
             runtime: input.runtime,
             exposedRuntime,
             eventSubscribers,
@@ -3760,20 +3826,30 @@ export const layerWithOptions = (
                 }
               }
               const key = sessionKey(input.providerSessionId);
-              const found = (yield* Ref.get(sessions)).get(key);
+              let existing = (yield* Ref.get(sessions)).get(key);
+              if (existing?.superseded && (yield* Deferred.isDone(existing.superseded))) {
+                // Pins such as a listening dev server must not keep a new turn on a stale catalog.
+                yield* releaseEntry({
+                  providerSessionId: input.providerSessionId,
+                  reason: "manual_shutdown",
+                  detail: `Provider instance ${existing.runtime.instanceId} was reconfigured.`,
+                  keepIfBusyOtherThan: { providerThreadIds: [], throughRunOrdinal: 0 },
+                });
+                existing = (yield* Ref.get(sessions)).get(key);
+              }
               // A session adopted from an older build finishes its turn; new turns get this build.
-              const replaced =
-                found !== undefined &&
-                heldControl(found.runtime)?.stale === true &&
-                found.busyTurns.size === 0;
-              if (replaced) {
+              if (
+                existing !== undefined &&
+                heldControl(existing.runtime)?.stale === true &&
+                existing.busyTurns.size === 0
+              ) {
                 yield* releaseEntry({
                   providerSessionId: input.providerSessionId,
                   reason: "manual_shutdown",
                   detail: "The server was updated.",
                 }).pipe(logReleaseFailure(input.providerSessionId));
+                existing = undefined;
               }
-              const existing = replaced ? undefined : found;
               const target = {
                 providerSessionId: input.providerSessionId,
                 instanceId: input.modelSelection.instanceId,
@@ -3824,9 +3900,20 @@ export const layerWithOptions = (
               yield* Scope.addFinalizer(sessionScope, Deferred.done(sessionClosed, Exit.void));
               yield* agentScope.clear(input.threadId);
               const viewedIdlePolicy = adapter.viewedIdlePolicy?.();
-              const requestIdleRelease = adapter.requiresInstallationWhileRunning
-                ? yield* Deferred.make<void>()
-                : undefined;
+              const requestIdleRelease =
+                adapter.requiresInstallationWhileRunning || adapter.superseded !== undefined
+                  ? yield* Deferred.make<void>()
+                  : undefined;
+              const superseded =
+                adapter.superseded === undefined ? undefined : yield* Deferred.make<void>();
+              if (requestIdleRelease && adapter.superseded && superseded) {
+                // A model-list edit lets the running turn finish, then reopens on the new catalog.
+                yield* adapter.superseded.pipe(
+                  Effect.andThen(Deferred.succeed(superseded, undefined)),
+                  Effect.andThen(Deferred.succeed(requestIdleRelease, undefined)),
+                  Effect.forkIn(sessionScope),
+                );
+              }
               const runtime = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
@@ -3850,11 +3937,9 @@ export const layerWithOptions = (
                             input.initialProviderItemIdentityVersion,
                         }),
                   }),
-                  requestIdleRelease && {
-                    scope: sessionScope,
-                    requestIdleRelease,
-                    closed: sessionClosed,
-                  },
+                  requestIdleRelease && adapter.requiresInstallationWhileRunning
+                    ? { scope: sessionScope, requestIdleRelease, closed: sessionClosed }
+                    : undefined,
                 )
                 .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
@@ -3890,7 +3975,14 @@ export const layerWithOptions = (
               const eventSubscribers = yield* Ref.make<ReadonlyMap<number, SessionSubscriber>>(
                 new Map(),
               );
-              const exposedRuntime = decorateRuntime(runtime, eventSubscribers);
+              const preparingCompactions = yield* Ref.make(0);
+              const readyCompactions = yield* Ref.make<ReadonlySet<string>>(new Set());
+              const exposedRuntime = decorateRuntime(
+                runtime,
+                eventSubscribers,
+                preparingCompactions,
+                readyCompactions,
+              );
               const shared =
                 runtime.providerSession.capabilities.sessions
                   .supportsMultipleProviderThreadsPerSession;
@@ -3906,10 +3998,13 @@ export const layerWithOptions = (
                 runtime,
                 exposedRuntime,
                 eventSubscribers,
+                preparingCompactions,
+                readyCompactions,
                 requestEventPermit: yield* Semaphore.make(1),
                 scope: sessionScope,
                 openGeneration: yield* Ref.updateAndGet(openGenerations, (last) => last + 1),
                 requestIdleRelease,
+                superseded,
                 busyTurns: new Set(),
                 idleFiber: null,
                 pinnedSinceMs: null,
