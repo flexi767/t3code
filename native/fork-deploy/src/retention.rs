@@ -27,6 +27,29 @@ fn version_key(name: &str) -> Option<(Vec<u64>, &str)> {
     Some((numbers, channel))
 }
 
+/// Only the live release's pre-migration snapshot is needed for rollback.
+/// backup_at publishes this file by rename after SQLite quick_check passes.
+pub fn prune_backups(dir: &Path, live: &str) -> Pruned {
+    let current = dir.join(live);
+    let snapshot = current.join("statev2.sqlite");
+    if version_key(live).is_none()
+        || !dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !current.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !snapshot
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() > 0)
+    {
+        return Pruned {
+            failed: vec![(
+                snapshot,
+                "no completed live backup; kept all backups".into(),
+            )],
+            ..Pruned::default()
+        };
+    }
+    prune(dir, 1, &[live])
+}
+
 /// Keeps the newest `keep` version-named directories in `dir` plus every `protected` version.
 /// Other names, plain files and symlink targets are never touched; a removal failure is
 /// recorded and the rest continue.
@@ -101,6 +124,29 @@ mod tests {
     fn release(dir: &Path, name: &str) {
         fs::create_dir_all(dir.join(name)).unwrap();
         fs::write(dir.join(name).join("statev2.sqlite"), name).unwrap();
+    }
+
+    #[test]
+    fn only_a_completed_live_backup_replaces_older_snapshots() {
+        let dir = temporary("retention-backups");
+        let live = "1.0.0-preview.20261218.1";
+        release(&dir, "1.0.0-preview.20261216.1");
+        release(&dir, "1.0.0-preview.20261217.1");
+        assert!(prune_backups(&dir, live).removed.is_empty());
+        fs::create_dir(dir.join(live)).unwrap();
+        let db = dir.join(live).join("statev2.sqlite");
+        fs::write(&db, []).unwrap();
+        assert!(prune_backups(&dir, live).removed.is_empty());
+        fs::remove_file(&db).unwrap();
+        std::os::unix::fs::symlink(dir.join("1.0.0-preview.20261216.1/statev2.sqlite"), &db)
+            .unwrap();
+        assert!(prune_backups(&dir, live).removed.is_empty());
+        fs::remove_file(&db).unwrap();
+        release(&dir, live);
+        assert_eq!(prune_backups(&dir, live).removed.len(), 2);
+        assert_eq!(names(&dir), [live]);
+        assert!(prune_backups(&dir, live).removed.is_empty());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

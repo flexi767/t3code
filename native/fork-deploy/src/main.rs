@@ -1710,16 +1710,17 @@ fn main() {
                     return Ok(());
                 }
                 let t3 = home()?.join(".t3");
-                let mut roots = vec![t3.join("backups/fleet")];
+                let mut lines =
+                    retention::report(&retention::prune_backups(&t3.join("backups/fleet"), ver));
                 if desktop {
-                    roots.extend([t3.join("builds"), t3.join("fleet-staging")]);
+                    for root in [t3.join("builds"), t3.join("fleet-staging")] {
+                        lines.extend(retention::report(&retention::prune(
+                            &root,
+                            retention::KEEP,
+                            &[ver],
+                        )));
+                    }
                 }
-                let lines: Vec<_> = roots
-                    .iter()
-                    .flat_map(|root| {
-                        retention::report(&retention::prune(root, retention::KEEP, &[ver]))
-                    })
-                    .collect();
                 println!(
                     "{}",
                     if lines.is_empty() {

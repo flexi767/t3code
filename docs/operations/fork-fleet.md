@@ -161,10 +161,11 @@ any host. Never use a public `t3 update` to repair a private fork version.
 
 ## Retention
 
-After a fully verified rollout, R keeps the newest three versions, ordered by
-version number, of each host's backups, M5's `~/.t3/builds` and
-`~/.t3/fleet-staging`, and R's release archive. The version just rolled out and
-its backup, which a rollback restores, are always kept. A host removes nothing
+After a fully verified rollout, each host keeps the latest rollback backup in
+`~/.t3/backups/fleet` and always protects the live release. If its database snapshot
+is missing, empty or a symlink, the host keeps all backups. M5's `~/.t3/builds`
+and `~/.t3/fleet-staging` and R's release archive keep the newest three versions
+by version number and always retain the live release. A host removes nothing
 unless it reports that version. A failed, partial or cancelled rollout, as well
 as `fleet-stage` and `fleet-verify`, removes nothing. Only version-named
 directories are removed; other files are left, and symlinks are unlinked
