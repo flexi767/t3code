@@ -1,0 +1,426 @@
+//! Optional, read-only host history. Runs on the existing workload worker,
+//! after replying to the server. No arguments, paths or environment in history.
+use super::factory_workload::Sample;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
+    path::PathBuf,
+    time::Duration,
+};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+const GIB: u64 = 1 << 20; // KiB
+#[derive(Deserialize)]
+struct Settings {
+    host: String,
+    limits: Vec<u32>,
+}
+pub(super) struct Observation {
+    dir: PathBuf,
+    settings: Settings,
+    pids: Vec<u32>,
+    _lock: fs::File,
+}
+
+pub(super) fn prepare(sample: Option<&Sample>) -> Option<Observation> {
+    let dir = std::env::home_dir()?.join(".local/state/memory-observe");
+    let settings: Settings =
+        serde_json::from_slice(&fs::read(dir.join("observe.json")).ok()?).ok()?;
+    if settings.limits.is_empty() || settings.limits.contains(&0) {
+        return None;
+    }
+    let pids = sample?.pids().collect();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(dir.join("native.lock"))
+        .ok()?;
+    lock.try_lock().ok()?;
+    Some(Observation {
+        dir,
+        settings,
+        pids,
+        _lock: lock,
+    })
+}
+
+#[derive(Serialize, Debug)]
+struct Row {
+    id: String,
+    ppid: u32,
+    name: String,
+    project: &'static str,
+    kib: u64,
+    tree: String,
+    own: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after3: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    after8: Option<u64>,
+}
+fn row(pid: u32, ppid: u32, start: u64, kib: u64, name: String, uid: u32) -> Option<Row> {
+    // SAFETY: getuid takes no arguments.
+    let own = uid == unsafe { libc::getuid() };
+    if start == 0 || (!own && name != "CGPDFService") {
+        return None;
+    }
+    let id = format!("{pid}-{start}");
+    Some(Row {
+        id: id.clone(),
+        ppid,
+        name,
+        project: "unknown",
+        kib,
+        tree: id,
+        own,
+        after3: None,
+        after8: None,
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn read(pid: u32) -> Option<Row> {
+    use std::os::unix::fs::MetadataExt;
+    let base = PathBuf::from(format!("/proc/{pid}"));
+    let uid = base.metadata().ok()?.uid();
+    let stat = fs::read(base.join("stat")).ok()?;
+    let (name, ppid) = super::parse_proc_stat(&stat)?;
+    let start = super::linux_start_token(&stat)?.parse().ok()?;
+    let status = fs::read_to_string(base.join("status")).ok()?;
+    let kib = status
+        .lines()
+        .filter(|l| l.starts_with("VmRSS:") || l.starts_with("VmSwap:"))
+        .filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .sum();
+    row(pid, ppid, start, kib, name, uid)
+}
+
+#[cfg(target_os = "macos")]
+fn read(pid: u32) -> Option<Row> {
+    use std::mem::{MaybeUninit, size_of};
+    let mut info = MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let mut usage = MaybeUninit::<libc::rusage_info_v2>::uninit();
+    let len = size_of::<libc::proc_bsdinfo>() as i32;
+    // SAFETY: buffers match the requested kernel flavors. Only use successful reads.
+    let (info, usage) = unsafe {
+        if libc::proc_pidinfo(
+            pid as i32,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            len,
+        ) != len
+            || libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V2, usage.as_mut_ptr().cast())
+                != 0
+        {
+            return None;
+        }
+        (info.assume_init(), usage.assume_init())
+    };
+    let bytes = if info.pbi_name[0] != 0 {
+        &info.pbi_name[..]
+    } else {
+        &info.pbi_comm[..]
+    };
+    let name = String::from_utf8_lossy(
+        &bytes
+            .iter()
+            .take_while(|&&v| v != 0)
+            .map(|&v| v as u8)
+            .collect::<Vec<_>>(),
+    )
+    .into_owned();
+    row(
+        pid,
+        info.pbi_ppid,
+        usage.ri_proc_start_abstime,
+        usage.ri_phys_footprint / 1024,
+        name,
+        info.pbi_uid,
+    )
+}
+
+fn root(pid: u32, rows: &HashMap<u32, Row>) -> u32 {
+    let (mut current, mut result) = (pid, pid);
+    for _ in 0..64 {
+        let Some(r) = rows.get(&current) else { break };
+        match r.name.as_str() {
+            "t3" | "codex" | "claude" | "antigravity" | "launchd" | "sshd" | "systemd" => break,
+            "bun" | "bun test" | "node" | "cargo" | "rustc" | "pytest" | "vitest" | "ffmpeg"
+            | "Python" => result = current,
+            n if n.starts_with("python") || n.starts_with("rawrust") => result = current,
+            _ => {}
+        }
+        current = r.ppid;
+    }
+    result
+}
+fn label(p: &sysinfo::Process, r: &mut Row) {
+    if r.name == "bun" && p.cmd().get(1).is_some_and(|x| x == "test") {
+        r.name = "bun test".into();
+    }
+    let cwd = p
+        .cwd()
+        .map(|p| p.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    for project in [
+        "rawrust",
+        "scrapeui",
+        "caria",
+        "factory",
+        "t3code",
+        "informex",
+        "transcripts",
+    ] {
+        if cwd.contains(project)
+            || p.cmd()
+                .iter()
+                .take(10)
+                .any(|s| s.to_string_lossy().to_ascii_lowercase().contains(project))
+        {
+            r.project = project;
+            break;
+        }
+    }
+}
+
+fn pressure() -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    return super::memory_pressure_level().map(f64::from);
+    #[cfg(target_os = "linux")]
+    fs::read_to_string("/proc/pressure/memory")
+        .ok()?
+        .lines()
+        .next()?
+        .split_whitespace()
+        .find_map(|s| s.strip_prefix("avg10=")?.parse().ok())
+}
+
+fn recheck(
+    rows: &mut HashMap<u32, Row>,
+    limit: u64,
+    mut sample: impl FnMut(u32) -> Option<Row>,
+    mut wait: impl FnMut(Duration),
+) {
+    for delay in [3, 5] {
+        let mut pending = rows
+            .iter_mut()
+            .filter(|(_, r)| r.kib > limit && (delay == 3 || r.after3.is_some_and(|k| k > limit)))
+            .peekable();
+        if pending.peek().is_none() {
+            break;
+        }
+        wait(Duration::from_secs(delay));
+        for (&pid, r) in pending {
+            let value = sample(pid).filter(|now| now.id == r.id).map(|now| now.kib);
+            if delay == 3 {
+                r.after3 = value;
+            } else {
+                r.after8 = value;
+            }
+        }
+    }
+}
+
+fn is_day(name: &str) -> bool {
+    name.len() == 16
+        && name.ends_with(".jsonl")
+        && name.bytes().take(10).enumerate().all(|(i, b)| {
+            if i == 4 || i == 7 {
+                b == b'-'
+            } else {
+                b.is_ascii_digit()
+            }
+        })
+}
+fn day_file(time: u64) -> io::Result<String> {
+    let mut date = std::mem::MaybeUninit::<libc::tm>::uninit();
+    // SAFETY: gmtime_r writes one tm to the supplied buffer on success.
+    let date = unsafe {
+        if libc::gmtime_r(&(time as libc::time_t), date.as_mut_ptr()).is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        date.assume_init()
+    };
+    Ok(format!(
+        "{:04}-{:02}-{:02}.jsonl",
+        date.tm_year + 1900,
+        date.tm_mon + 1,
+        date.tm_mday
+    ))
+}
+
+impl Observation {
+    pub(super) fn record(self) -> io::Result<()> {
+        let time = super::unix_time_ms() / 1000;
+        let mut rows: HashMap<_, _> = self
+            .pids
+            .into_iter()
+            .filter_map(|pid| Some((pid, read(pid)?)))
+            .collect();
+        let mut totals: HashMap<u32, u64> = HashMap::new();
+        let mut trees = Vec::new();
+        let mut roots = HashMap::new();
+        for (&pid, r) in &rows {
+            let parent = root(pid, &rows);
+            *totals.entry(parent).or_default() += r.kib;
+            roots.insert(pid, rows[&parent].id.clone());
+        }
+        let targets: Vec<_> = rows
+            .iter()
+            .filter(|(pid, r)| {
+                r.own
+                    && (r.kib >= GIB / 4
+                        || r.name == "bun"
+                        || totals.get(pid).is_some_and(|&v| v >= GIB / 2))
+            })
+            .map(|(&pid, _)| Pid::from_u32(pid))
+            .collect();
+        let mut sys = System::new();
+        sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_swap());
+        let swap = sys.used_swap() as f64 / 1048576.;
+        let level = pressure();
+        if !targets.is_empty() {
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&targets),
+                true,
+                ProcessRefreshKind::nothing()
+                    .without_tasks()
+                    .with_cmd(UpdateKind::Always)
+                    .with_cwd(UpdateKind::Always),
+            );
+        }
+        for (&pid, r) in &mut rows {
+            if let Some(proc) = sys.process(Pid::from_u32(pid)) {
+                label(proc, r);
+            }
+            if let Some(kib) = totals.get(&pid).filter(|&&v| v >= GIB / 2) {
+                trees.push((r.id.clone(), r.name.clone(), r.project, *kib));
+            }
+            r.tree = roots.remove(&pid).unwrap_or_default();
+        }
+        rows.retain(|_, r| r.kib >= GIB / 4 || r.name == "bun test");
+        let limit = u64::from(
+            *self
+                .settings
+                .limits
+                .iter()
+                .min()
+                .ok_or(io::ErrorKind::InvalidInput)?,
+        ) * GIB;
+        recheck(&mut rows, limit, read, std::thread::sleep);
+        let mut json = serde_json::to_vec(&serde_json::json!({
+            "time":time, "host":self.settings.host, "source":"t3-rust",
+            "limits":self.settings.limits, "swap_mib":swap, "pressure":level,
+            "processes":rows.values().collect::<Vec<_>>(), "trees":trees,
+        }))?;
+        json.push(b'\n');
+        let path = self.dir.join(day_file(time)?);
+        if !path.exists() {
+            // Prune only this private history's dated files, once on rollover.
+            let cutoff = day_file(time.saturating_sub(8 * 86400))?;
+            for entry in fs::read_dir(&self.dir)?.flatten() {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else { continue };
+                if is_day(name) && name < cutoff.as_str() {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+        }
+        fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)?
+            .write_all(&json)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn test_row(pid: u32, ppid: u32, start: u64, kib: u64) -> Row {
+        row(pid, ppid, start, kib, "bun".into(), unsafe {
+            libc::getuid()
+        })
+        .unwrap()
+    }
+    #[test]
+    fn rechecks_only_the_same_worker_and_stops_after_recovery() {
+        let mut rows = HashMap::from([
+            (1, test_row(1, 0, 1, 16 * GIB)),
+            (2, test_row(2, 1, 2, 20 * GIB)),
+            (3, test_row(3, 1, 3, 18 * GIB)),
+        ]);
+        let mut waits = Vec::new();
+        recheck(
+            &mut rows,
+            16 * GIB,
+            |pid| match pid {
+                2 => Some(test_row(2, 1, 4, 30 * GIB)),
+                3 => Some(test_row(3, 1, 3, 10 * GIB)),
+                _ => panic!("boundary should not qualify"),
+            },
+            |s| waits.push(s.as_secs()),
+        );
+        assert_eq!(waits, [3]);
+        assert_eq!(rows[&2].after3, None);
+        assert_eq!(rows[&3].after3, Some(10 * GIB));
+    }
+    #[test]
+    fn grouped_workers_do_not_trigger_individual_limits() {
+        let mut rows = HashMap::from([
+            (1, test_row(1, 0, 1, 8 * GIB)),
+            (2, test_row(2, 1, 2, 9 * GIB)),
+        ]);
+        assert_eq!(root(2, &rows), 1);
+        recheck(&mut rows, 16 * GIB, |_| panic!(), |_| panic!());
+        rows.get_mut(&2).unwrap().kib = 17 * GIB;
+        let mut waits = Vec::new();
+        recheck(
+            &mut rows,
+            16 * GIB,
+            |pid| Some(test_row(pid, 1, 2, 20 * GIB)),
+            |s| waits.push(s.as_secs()),
+        );
+        assert_eq!(waits, [3, 5]);
+        assert_eq!(rows[&2].after8, Some(20 * GIB));
+    }
+    #[test]
+    fn private_snapshot_has_no_arguments_and_no_signals() {
+        assert!(is_day(&day_file(0).unwrap()));
+        assert!(!is_day("observe.json"));
+        let pid = std::process::id();
+        let proc = read(pid).unwrap();
+        assert!(proc.own && proc.kib > 0);
+        let dir = std::env::temp_dir().join(format!(
+            "t3-memory-test-{pid}-{}",
+            super::super::unix_time_ms()
+        ));
+        fs::create_dir(&dir).unwrap();
+        let obs = Observation {
+            dir: dir.clone(),
+            settings: Settings {
+                host: "fixture".into(),
+                limits: vec![16],
+            },
+            pids: vec![pid],
+            _lock: fs::File::open(&dir).unwrap(),
+        };
+        obs.record().unwrap();
+        let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let value: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        assert_eq!(value["source"], "t3-rust");
+        assert_eq!(value["limits"][0], 16);
+        assert!(!value.to_string().contains("private_snapshot"));
+        fs::remove_file(file).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
+}

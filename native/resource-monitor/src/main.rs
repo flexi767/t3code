@@ -6,6 +6,8 @@ mod factory_workload;
 mod host_resources;
 #[cfg(target_os = "linux")]
 mod linux_cpu;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod memory_observation;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -1664,7 +1666,16 @@ fn run_monitor(
                                 .spawn(move || {
                                     let mut event = event;
                                     event.factory_workload = factory_workload::sample();
+                                    // Reuse this scan's PIDs. Never delay the CPU response for memory rechecks.
+                                    let observation = memory_observation::prepare(
+                                        event.factory_workload.as_ref(),
+                                    );
                                     let _ = sender.send(Input::FactoryWorkload(event));
+                                    if let Some(observation) = observation {
+                                        if let Err(error) = observation.record() {
+                                            eprintln!("memory observation: {error}");
+                                        }
+                                    }
                                 })
                                 .is_ok();
                             continue;

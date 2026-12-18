@@ -305,12 +305,17 @@ export const layer = Layer.effectDiscard(
       Effect.orElseSucceed(() => undefined),
     );
     if (workloadSocket !== undefined) {
+      const observeMemory = yield* fs
+        .exists(path.join(home, ".local", "state", "memory-observe", "observe.json"))
+        .pipe(Effect.orElseSucceed(() => false));
       yield* Effect.gen(function* () {
         const sample = yield* native.readHostResources({ sampleHost: false, sampleWorkload: true });
         if (sample?.factoryWorkload !== undefined) workloadSocket(sample.factoryWorkload);
       }).pipe(
         Effect.ignore,
-        Effect.repeat(Schedule.spaced(HostResources.HOST_SAMPLE_INTERVAL)),
+        Effect.repeat(
+          Schedule.spaced(observeMemory ? "15 seconds" : HostResources.HOST_SAMPLE_INTERVAL),
+        ),
         Effect.forkScoped,
       );
     }

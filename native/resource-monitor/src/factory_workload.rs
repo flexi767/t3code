@@ -16,6 +16,12 @@ pub(super) struct Sample {
     kernel_ticks: Option<u64>,
 }
 
+impl Sample {
+    pub(super) fn pids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.counters.iter().map(|row| row.0)
+    }
+}
+
 fn cpu_micros(who: libc::c_int) -> Option<u64> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
     if unsafe { libc::getrusage(who, usage.as_mut_ptr()) } != 0 {
