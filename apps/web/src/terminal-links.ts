@@ -125,6 +125,17 @@ const PYDOCSTYLE_LOCATION_PATTERN = new RegExp(
   String.raw`^${BARE_CHAR}+\.pyi?:\d+(?= (?:at module level|in (?:public|private) [a-z ]+ \x60[^\x60]+\x60(?: \(skipping [^)]+\))?):$)`,
   "u",
 );
+// Docutils (rst2html, rstcheck) names a reStructuredText file as given, with the level after the line,
+// e.g. `README.rst:4: (WARNING/2) Inline interpreted text ...`.
+const DOCUTILS_LOCATION_PATTERN = new RegExp(
+  String.raw`^(?!-:)${BARE_CHAR}+:\d+(?=: \((?:DEBUG|INFO|WARNING|ERROR|SEVERE)\/[0-4]\) )`,
+  "u",
+);
+// checkbashisms names a shell script as given, e.g. `possible bashism in build.sh line 3 (...):`.
+const CHECKBASHISMS_FILE_PATTERN = new RegExp(
+  String.raw`(?<=^possible bashism in )${BARE_CHAR}+(?= line \d+ \()`,
+  "u",
+);
 // macOS `assert` and Swift runtime errors name the source as compiled, e.g. `..., file main.c, line 12.`.
 const RUNTIME_ERROR_FILE = String.raw`(?<=[,:] file )${BARE_CHAR}+\.\p{L}[\p{L}\p{M}\p{N}_-]*`;
 const MACOS_ASSERT_LOCATION = String.raw`${RUNTIME_ERROR_FILE}(?=, line \d+\.)`;
@@ -639,6 +650,8 @@ export function extractTerminalLinks(
   const chktexFile = CHKTEX_FILE_PATTERN.exec(separatedLine);
   const cpplintFile = continues ? null : CPPLINT_LOCATION_PATTERN.exec(separatedLine);
   const pydocstyleFile = continues ? null : PYDOCSTYLE_LOCATION_PATTERN.exec(separatedLine);
+  const docutilsFile = DOCUTILS_LOCATION_PATTERN.exec(separatedLine);
+  const checkbashismsFile = CHECKBASHISMS_FILE_PATTERN.exec(separatedLine);
   const bareMatches = collectMatches(
     line,
     "path",
@@ -657,6 +670,8 @@ export function extractTerminalLinks(
       ...(chktexFile ? [chktexFile] : []),
       ...(cpplintFile ? [cpplintFile] : []),
       ...(pydocstyleFile ? [pydocstyleFile] : []),
+      ...(docutilsFile ? [docutilsFile] : []),
+      ...(checkbashismsFile ? [checkbashismsFile] : []),
       ...separatedLine.matchAll(FILE_PATH_PATTERN),
     ],
     [...promptMatches, ...urlMatches, ...folderMatches],
