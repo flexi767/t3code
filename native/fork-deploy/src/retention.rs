@@ -50,10 +50,32 @@ pub fn prune_backups(dir: &Path, live: &str) -> Pruned {
     prune(dir, 1, &[live])
 }
 
+/// Only discard superseded artifacts. Never race a newer staged rollout.
+pub fn prune_artifacts(dir: &Path, live: &str) -> Pruned {
+    if !dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        || !dir.join(live).symlink_metadata().is_ok_and(|m| m.is_dir())
+        || version_key(live).is_none()
+    {
+        return Pruned::default();
+    }
+    prune_matching(dir, 0, &[live], |name| {
+        version_key(name) < version_key(live)
+    })
+}
+
 /// Keeps the newest `keep` version-named directories in `dir` plus every `protected` version.
 /// Other names, plain files and symlink targets are never touched; a removal failure is
 /// recorded and the rest continue.
 pub fn prune(dir: &Path, keep: usize, protected: &[&str]) -> Pruned {
+    prune_matching(dir, keep, protected, |_| true)
+}
+
+fn prune_matching(
+    dir: &Path,
+    keep: usize,
+    protected: &[&str],
+    eligible: impl Fn(&str) -> bool,
+) -> Pruned {
     let mut pruned = Pruned::default();
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -77,7 +99,7 @@ pub fn prune(dir: &Path, keep: usize, protected: &[&str]) -> Pruned {
         .collect();
     versions.sort_by(|a, b| version_key(&b.0).cmp(&version_key(&a.0)));
     for (name, path, link) in versions.into_iter().skip(keep) {
-        if protected.contains(&name.as_str()) {
+        if protected.contains(&name.as_str()) || !eligible(&name) {
             continue;
         }
         // A link is unlinked, never followed.
@@ -124,6 +146,20 @@ mod tests {
     fn release(dir: &Path, name: &str) {
         fs::create_dir_all(dir.join(name)).unwrap();
         fs::write(dir.join(name).join("statev2.sqlite"), name).unwrap();
+    }
+
+    #[test]
+    fn artifacts_keep_the_live_release_and_pending_uploads() {
+        let dir = temporary("retention-artifacts");
+        let live = "1.0.0-preview.20261218.1";
+        let pending = "1.0.0-preview.20261219.1";
+        release(&dir, "1.0.0-preview.20261217.1");
+        release(&dir, pending);
+        assert!(prune_artifacts(&dir, live).removed.is_empty());
+        release(&dir, live);
+        assert_eq!(prune_artifacts(&dir, live).removed.len(), 1);
+        assert_eq!(names(&dir), [live, pending]);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

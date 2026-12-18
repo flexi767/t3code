@@ -1712,14 +1712,12 @@ fn main() {
                 let t3 = home()?.join(".t3");
                 let mut lines =
                     retention::report(&retention::prune_backups(&t3.join("backups/fleet"), ver));
-                if desktop {
-                    for root in [t3.join("builds"), t3.join("fleet-staging")] {
-                        lines.extend(retention::report(&retention::prune(
-                            &root,
-                            retention::KEEP,
-                            &[ver],
-                        )));
+                // Every remote stages a helper; only the desktop also produces builds.
+                for root in [t3.join("fleet-staging"), t3.join("builds")] {
+                    if root == t3.join("builds") && !desktop {
+                        continue;
                     }
+                    lines.extend(retention::report(&retention::prune_artifacts(&root, ver)));
                 }
                 println!(
                     "{}",

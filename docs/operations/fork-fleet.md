@@ -164,10 +164,42 @@ any host. Never use a public `t3 update` to repair a private fork version.
 After a fully verified rollout, each host keeps the latest rollback backup in
 `~/.t3/backups/fleet` and always protects the live release. If its database snapshot
 is missing, empty or a symlink, the host keeps all backups. M5's `~/.t3/builds`
-and `~/.t3/fleet-staging` and R's release archive keep the newest three versions
-by version number and always retain the live release. A host removes nothing
+and every host's `~/.t3/fleet-staging` discard versions older than the live
+release, preserving pending uploads. R keeps three signed releases plus the
+live release if older. A host removes nothing
 unless it reports that version. A failed, partial or cancelled rollout, as well
 as `fleet-stage` and `fleet-verify`, removes nothing. Only version-named
 directories are removed; other files are left, and symlinks are unlinked
 without touching their targets. A removal that fails is printed as a warning in
 the rollout journal and does not fail the rollout.
+
+### Daily storage maintenance
+
+On each fleet host as the T3 user, run `python3 scripts/fleet-maintenance/install.py`
+to install or update the daily job. It uses launchd on the Macs and systemd user
+timers on Linux. For a read-only candidate list run
+`python3 ~/.local/lib/t3-fleet-maintenance/maintain.py --weekly`. Add `--apply`
+to run it now. To unregister the jobs and remove the installed scripts use
+`python3 ~/.local/lib/t3-fleet-maintenance/install.py --remove`.
+
+At 04:37 local time (plus up to 20 minutes on Linux), trim Caria graph snapshots
+toward 2 GiB and disposable fixture states toward 3 GiB. Keep the last 30 minutes
+of writes, parsed data and locked seeds. Busy caches can exceed these targets.
+Factory still owns normal issue cleanup. For missed checkouts in the T3 worktree
+root, require a clean merged issue branch, seven days since both closure and
+directory changes, no active claim labels and no unarchived T3 reference. Factory
+rechecks activity and quarantines eligible checkouts. It can refuse unsafe paths.
+
+Once per week, expire unused npm and Bun downloads after seven days. Use apt
+autoclean or paccache on Linux with noninteractive sudo. Keep registered
+Playwright browser revisions and check open handles before retiring unreferenced
+revisions older than seven days. Model weights stay outside this policy.
+
+The job reads T3's host status, falls back to local disk usage after ten minutes
+and writes `~/.t3/userdata/host-disk-v1.json`. Low space means less than 10%
+or 20 GiB free. At 06:15 UTC R reads those files over SSH and publishes numeric
+`t3_storage_*` gauges to the fleet VictoriaMetrics service. Query
+`last_over_time(t3_storage_low_disk[36h])` and
+`last_over_time(t3_storage_cache_growth_bytes[36h])` for current values.
+Growth starts with the second sample and measures the change since the preceding
+report. Check `t3_storage_stale` for missing or expired reports.

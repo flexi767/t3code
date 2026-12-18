@@ -35,6 +35,9 @@
       "entry": [
         // These fixture scripts are injected into a browser page by path.
         "fixtures/*/*.js",
+        // The daily Python maintenance job invokes both helpers by path.
+        "fleet-maintenance/npm.cjs",
+        "fleet-maintenance/worktrees.mjs",
         "knip-schemas.ts",
         "linux-after-pack.ts",
         "mobile-behavior/fake-fx.ts",
