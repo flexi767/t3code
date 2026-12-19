@@ -196,7 +196,9 @@ it("hides and restores an environment's threads and drafts from the project pick
 
   await using screen = await render(
     <SidebarProvider>
-      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      <div className="relative mt-14 flex h-[640px] w-72 min-w-0 flex-col">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </div>
     </SidebarProvider>,
   );
   const draft = screen.getByTestId("sidebar-draft-row");

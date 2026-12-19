@@ -43,7 +43,7 @@ const EXTRA_OWNERS = [
     ["@t3tools/mobile-nitro"],
   ],
 ];
-const RUST = /^native\/(resource-monitor|kde-snap-shot|hyprland-snap-shot)\//;
+const RUST_CRATES = ["resource-monitor", "kde-snap-shot", "hyprland-snap-shot"];
 
 // These tests read other packages without declaring dependencies.
 const TEST_ONLY_DEPS = {
@@ -121,14 +121,14 @@ function readWorkspace() {
 }
 
 // [] means inert; null means unknown and requires every job.
-function ownersOf(file, roots) {
+function ownersOf(file, roots, rustCrate) {
   const extra = EXTRA_OWNERS.flatMap(([pattern, names]) => (pattern.test(file) ? names : []));
   if (INERT.some((pattern) => pattern.test(file))) return extra;
   // A manifest can change dependencies or versions other packages read.
   if (path.posix.basename(file) === "package.json") return null;
   if (RUNS_EVERYTHING.some((pattern) => pattern.test(file))) return null;
   // scripts/build-desktop-artifact.test.ts reads the crates' sources.
-  if (RUST.test(file)) return ["@t3tools/scripts", ...extra];
+  if (rustCrate) return ["@t3tools/scripts", ...extra];
 
   let end = file.lastIndexOf("/");
   while (end > 0) {
@@ -144,11 +144,12 @@ function decide(files, packages, full) {
   const roots = new Map(packages.map((pkg) => [pkg.dir, pkg]));
   let affected = new Set();
   let everything = full || files === null;
-  let rust = false;
+  const changedRustCrates = new Set();
 
   for (const file of files ?? []) {
-    if (RUST.test(file)) rust = true;
-    const owners = ownersOf(file, roots);
+    const rustCrate = RUST_CRATES.find((crate) => file.startsWith(`native/${crate}/`));
+    if (rustCrate) changedRustCrates.add(rustCrate);
+    const owners = ownersOf(file, roots, rustCrate);
     if (owners === null) {
       everything = true;
       console.error(`Runs everything: ${file}`);
@@ -178,6 +179,7 @@ function decide(files, packages, full) {
     }
   }
 
+  const rustCrates = RUST_CRATES.filter((crate) => everything || changedRustCrates.has(crate));
   const tested = packages.filter(
     (pkg) => pkg.hasTest && !OWN_TEST_JOB.has(pkg.name) && affected.has(pkg.name),
   );
@@ -198,7 +200,8 @@ function decide(files, packages, full) {
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
       test_web: has("@t3tools/web"),
       test_server: has("t3"),
-      rust: everything || rust,
+      rust: rustCrates.length > 0,
+      rust_crates: rustCrates.join(" "),
       release_smoke: scriptsChanged,
       mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
