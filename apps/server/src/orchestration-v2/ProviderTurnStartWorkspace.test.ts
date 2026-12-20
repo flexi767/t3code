@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import { EventId, ProjectId, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -455,4 +456,24 @@ it.effect.each([
         ? retry
         : retry.pipe(Effect.provide(Layer.fresh(layerRestore)));
     }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("uses a matching Factory backup before creating an issue branch from main", () =>
+  Effect.gen(function* () {
+    if ((yield* HostProcess.Platform) === "win32") return;
+    const { fs, path, baseDir, worktreePath, workspaceRoot, restore, thread, git } = yield* fixture;
+    const cli = path.join(baseDir, ".local", "bin", "cai");
+    yield* fs.makeDirectory(path.dirname(cli), { recursive: true });
+    yield* fs.writeFileString(
+      cli,
+      '#!/bin/sh\nset -e\ntest "$1 $2" = "worktree recover"\ngit worktree add -q -b "$3" "$4" HEAD\necho saved > "$4/notes"\necho restored\n',
+    );
+    yield* fs.chmod(cli, 0o700);
+    yield* git(workspaceRoot, ["update-ref", "refs/cai/recovery/test", "HEAD"]);
+    yield* restore
+      .restore({ ...thread, branch: "agent/issue-123" })
+      .pipe(Effect.provideService(HostProcess.HomeDirectory, baseDir));
+    assert.equal(yield* fs.readFileString(path.join(worktreePath, "notes")), "saved\n");
+    assert.isDefined(yield* restore.pendingSetup(thread));
+  }).pipe(Effect.provide(layerTest)),
 );

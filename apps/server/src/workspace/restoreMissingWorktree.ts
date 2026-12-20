@@ -5,6 +5,7 @@ import {
   type ProjectId,
   type TerminalCwdNotFoundError,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Hex from "effect/encoding/Hex";
@@ -14,6 +15,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
@@ -244,6 +247,46 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
     return null;
   });
 
+  const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
+  const recoverFactoryBackup = Effect.fn("restoreMissingWorktree.recoverFactoryBackup")(function* (
+    cwd: string,
+    branch: string,
+    worktreePath: string,
+  ) {
+    if (!branch.startsWith("agent/issue-") || Option.isNone(spawner)) return false;
+    const cai = path.join(yield* HostProcess.HomeDirectory, ".local", "bin", "cai");
+    if (!(yield* fileSystem.exists(cai))) return false;
+    const options = {
+      cwd,
+      env: yield* HostProcess.Environment,
+      stdin: "ignore",
+      stderr: "ignore",
+    } as const;
+    const ref = yield* spawner.value.string(
+      ChildProcess.make(
+        "git",
+        ["for-each-ref", "--count=1", "--format=%(refname)", "refs/cai/recovery/"],
+        options,
+      ),
+    );
+    if (!ref.trim()) return false;
+    const result = yield* spawner.value.string(
+      ChildProcess.make(cai, ["worktree", "recover", branch, worktreePath], options),
+    );
+    if (result.trim() === "absent") return false;
+    if (
+      result.trim() !== "restored" ||
+      !(yield* fileSystem.exists(path.join(worktreePath, ".git")))
+    ) {
+      return yield* new WorktreeRecreateError({
+        worktreePath,
+        branch,
+        cause: "Factory recovery failed",
+      });
+    }
+    return true;
+  });
+
   const addCheckout = Effect.fn("restoreMissingWorktree.addCheckout")(function* (
     input: { readonly cwd: string; readonly worktreePath: string; readonly branch: string },
     createWorktreeOptions: GitVcsDriver.CreateWorktreeOptions,
@@ -256,6 +299,11 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
         { cwd, refName: branch, path: worktreePath },
         createWorktreeOptions,
       );
+      return;
+    }
+    if (yield* recoverFactoryBackup(cwd, branch, worktreePath)) {
+      yield* createWorktreeOptions.progress?.onWorktreeClaimed?.(worktreePath) ?? Effect.void;
+      yield* gitWorkflow.updateWorktreeSubmodules({ cwd, worktreePath });
       return;
     }
     const remoteName = yield* gitWorkflow
