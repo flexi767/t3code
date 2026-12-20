@@ -148,7 +148,7 @@ enum Input {
         space: Option<disk_space::DiskSpace>,
     },
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    FactoryWorkload(MemoryPressureEvent),
+    FactoryWorkload(Box<MemoryPressureEvent>),
     Invalid(String),
     Closed,
 }
@@ -1373,6 +1373,18 @@ fn write_history(
 }
 
 fn main() -> io::Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(mode @ ("--capacity" | "--plan" | "--dispatch-plan")) = std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|s| s.to_str())
+    {
+        return memory_observation::placement::run(mode);
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--guard")) {
+        return memory_observation::serve();
+    }
     let mut writer = BufWriter::new(io::stdout().lock());
     write_event(
         &mut writer,
@@ -1670,11 +1682,11 @@ fn run_monitor(
                                     let observation = memory_observation::prepare(
                                         event.factory_workload.as_ref(),
                                     );
-                                    let _ = sender.send(Input::FactoryWorkload(event));
-                                    if let Some(observation) = observation {
-                                        if let Err(error) = observation.record() {
-                                            eprintln!("memory observation: {error}");
-                                        }
+                                    let _ = sender.send(Input::FactoryWorkload(Box::new(event)));
+                                    if let Some(observation) = observation
+                                        && let Err(error) = observation.record()
+                                    {
+                                        eprintln!("memory observation: {error}");
                                     }
                                 })
                                 .is_ok();

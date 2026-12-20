@@ -313,3 +313,51 @@ processes do not create issue holds. Diagnostics include the last sample,
 ancestry, worker group and recognized worktree issue, without command arguments.
 Fleet verification requires an active monitor and fresh enforcement at the
 configured thresholds on each managed machine before declaring success.
+
+### Continuous protection and planning
+
+Install the matching release monitor with
+`python3 scripts/fleet-guard/install.py --install /path/to/t3-resource-monitor`.
+Run this again with the signed monitor for each monitor upgrade. The guard runs
+under the user session's launchd or systemd. It survives closing T3, restarts
+after an exit and terminates itself if sampling stalls for 60 seconds. Only the
+holder of `native.lock` may enforce. The T3 sidecar can take over when the owner
+is absent. Sleep, logout on a Mac and powered-off hosts still create gaps.
+Run `python3 scripts/fleet-guard/install.py --remove` to return to in-app
+monitoring and unregister the dispatch hook on R.
+
+Host stats provides maintenance-authorized temporary grants. Enter a sampled
+PID or a checkout such as `dev/rawrust` or `.t3/worktrees/rawrust`. Enter the
+same target to replace or revoke a grant. Grants take effect on the next sample.
+The alert icon identifies recent signals, monitoring gaps, sustained growth
+and disk risk. The growth heuristic needs a net gain of 1 GiB across at least
+eight increases and two minutes without a decline. It never signals a process.
+
+History uses hourly buckets for the last 24 UTC clock hours and daily buckets
+for 30 UTC days. CPU, RAM and swap show peaks. Disk shows the last observed
+free space per bucket. Empty periods have no observations. Low space means
+less than 20 GiB free or a sustained trend towards exhaustion within 24 hours.
+At most once in six hours during risk, the independent monitor can discard
+regenerable Caria graph snapshots older than seven days. It does not prune
+databases, backups, user files, builds or active worktrees.
+
+The placement preview respects drains, allowed checkouts, current capacity and
+pressure. Estimates use the 90th percentile of up to 30 recent process-tree
+peaks from the last week. Below five samples, a provisional estimate appears.
+The preview reserves one eighth of memory for the host, allows RawRust up to
+three quarters and other projects half each. Process attribution is approximate.
+A group is never a signal target. Test workers use Factory's per-worker estimates
+and host limits. Factory retains its own admission checks.
+
+R's existing dispatch service runs a bounded preflight no more often than every
+90 seconds. Inspect `~/.local/state/memory-observe/placement.json` on R or use
+`~/.local/lib/t3-fleet-guard/t3-resource-monitor --plan` for a fresh read-only plan.
+The sidebar uses connected machines and active turns. The dispatcher uses host
+snapshots and may have a different view. Both ignore stale readings.
+New predictive decisions start in observation mode. The local `admission-mode`
+and R's `placement-mode` files in the monitor directory independently opt into
+enforcement only when the exact content is `enforce` followed by a newline.
+Remove the relevant file to disable. Placement can reduce maxRuns and
+testMemoryMb via three-minute Factory overrides. Existing expiring settings are
+skipped. Factory decides where to send new work within the resulting capacity.
+Changes expire automatically. These controls do not move running jobs.

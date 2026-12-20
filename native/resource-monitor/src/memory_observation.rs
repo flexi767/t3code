@@ -1,6 +1,8 @@
 //! Host history and opt-in per-process memory guard. Runs on the existing workload worker,
 //! after replying to the server. No arguments, paths or environment in history.
 mod guard;
+pub(super) mod placement;
+mod resources;
 mod status;
 use super::factory_workload::Sample;
 use serde::{Deserialize, Serialize};
@@ -30,26 +32,102 @@ pub(super) struct Observation {
 
 pub(super) fn prepare(sample: Option<&Sample>) -> Option<Observation> {
     let dir = std::env::home_dir()?.join(".local/state/memory-observe");
+    let lock = acquire(&dir).ok()?;
+    observation(dir, lock, sample?.pids().collect())
+}
+fn observation(dir: PathBuf, lock: fs::File, pids: Vec<u32>) -> Option<Observation> {
     let settings: Settings =
         serde_json::from_slice(&fs::read(dir.join("observe.json")).ok()?).ok()?;
     if settings.limits.is_empty() || settings.limits.contains(&0) {
         return None;
     }
-    let pids = sample?.pids().collect();
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(dir.join("native.lock"))
-        .ok()?;
-    lock.try_lock().ok()?;
+    if pids.is_empty() {
+        return None;
+    }
     Some(Observation {
         dir,
         settings,
         pids,
         _lock: lock,
     })
+}
+
+fn acquire(dir: &std::path::Path) -> io::Result<fs::File> {
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(dir.join("native.lock"))?;
+    lock.try_lock().map_err(io::Error::from)?;
+    Ok(lock)
+}
+
+// Only enumerate PIDs here. The server owns CPU counters for Factory.
+#[cfg(target_os = "linux")]
+fn guard_pids() -> io::Result<Vec<u32>> {
+    Ok(fs::read_dir("/proc")?
+        .flatten()
+        .filter_map(|e| e.file_name().to_str()?.parse().ok())
+        .collect())
+}
+#[cfg(target_os = "macos")]
+fn guard_pids() -> io::Result<Vec<u32>> {
+    let mut ids = vec![0u32; 4096];
+    loop {
+        // SAFETY: proc_listallpids receives the size in bytes and returns a PID count.
+        let n = unsafe {
+            libc::proc_listallpids(
+                ids.as_mut_ptr().cast(),
+                std::mem::size_of_val(ids.as_slice()) as i32,
+            )
+        };
+        if n <= 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if (n as usize) < ids.len() {
+            ids.truncate(n as usize);
+            return Ok(ids);
+        }
+        if ids.len() >= 131072 {
+            return Err(io::Error::other("process list overflow"));
+        }
+        ids.resize(ids.len() * 2, 0);
+    }
+}
+
+// launchd/systemd supervise this entry point. The normal T3 sidecar automatically
+// takes over if the service exits. Both need the same exclusive lock to signal.
+pub(super) fn serve() -> io::Result<()> {
+    let dir = std::env::home_dir()
+        .ok_or(io::ErrorKind::NotFound)?
+        .join(".local/state/memory-observe");
+    let lock = acquire(&dir)?;
+    let (beat, watchdog) = std::sync::mpsc::sync_channel::<()>(1);
+    std::thread::Builder::new()
+        .name("guard-deadline".into())
+        .spawn(move || {
+            loop {
+                match watchdog.recv_timeout(Duration::from_secs(60)) {
+                    Ok(()) => (),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => std::process::exit(75),
+                }
+            }
+        })?;
+    let mut cpu = System::new();
+    cpu.refresh_cpu_usage();
+    loop {
+        let start = std::time::Instant::now();
+        let obs = observation(dir.clone(), lock.try_clone()?, guard_pids()?)
+            .ok_or(io::ErrorKind::InvalidData)?;
+        cpu.refresh_cpu_usage();
+        let fast = obs.collect(Some(cpu.global_cpu_usage().round() as u64))?;
+        beat.send(()).map_err(|_| io::ErrorKind::BrokenPipe)?;
+        std::thread::sleep(
+            Duration::from_secs(if fast { 2 } else { 15 }).saturating_sub(start.elapsed()),
+        );
+    }
 }
 
 #[derive(Serialize, Debug)]
@@ -260,6 +338,9 @@ fn day_file(time: u64) -> io::Result<String> {
 
 impl Observation {
     pub(super) fn record(self) -> io::Result<()> {
+        self.collect(None).map(|_| ())
+    }
+    fn collect(self, cpu: Option<u64>) -> io::Result<bool> {
         let time = super::unix_time_ms() / 1000;
         let mut rows: HashMap<_, _> = self
             .pids
@@ -336,6 +417,18 @@ impl Observation {
         #[cfg(target_os = "linux")]
         let (available, critical) = (Some(sys.available_memory()), false);
         state.sample(time, available, sys.total_memory(), critical, &rows);
+        state.resources.host.clone_from(&self.settings.host);
+        state.resources.update(resources::Reading {
+            now: time,
+            gap: state.interval_seconds,
+            cpu,
+            available: available.map(|v| v / 1024),
+            total: sys.total_memory() / 1024,
+            swap: sys.used_swap() / 1024,
+            pressure: state.pressure_hold,
+            dir: &self.dir,
+            rows: &rows,
+        });
         if let Some(policy) = policy {
             guard::run(
                 &self.dir,
@@ -377,7 +470,7 @@ impl Observation {
             .custom_flags(libc::O_NOFOLLOW)
             .open(path)?
             .write_all(&json)?;
-        Ok(())
+        Ok(state.fast)
     }
 }
 

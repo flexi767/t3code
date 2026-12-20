@@ -81,6 +81,40 @@ const blockers = [
 ];
 function resources(id: string) {
   return {
+    ...(id === "r"
+      ? {
+          memoryGuard: {
+            time: Date.parse("2026-12-03T19:17:00Z") / 1000,
+            enforcing: true,
+            warnGib: 24,
+            hardGib: 32,
+            fast: false,
+            pressureHold: false,
+            exceptions: [],
+            peaks: [],
+            events: [],
+            cooldowns: {},
+            resources: {
+              independent: true,
+              enforceBudgets: false,
+              total: 16000000,
+              available: 10000000,
+              cpu: 21,
+              free: 100000000,
+              hourly: [{ at: 100, cpu: 21, ram: 6000000, swap: 0, free: 100000000 }],
+              daily: [{ at: 0, cpu: 41, ram: 8000000, swap: 0, free: 100000000 }],
+              incidents: [],
+              diskHours: null,
+              diskRisk: false,
+              workerMib: 930,
+              workers: 3,
+              projects: {
+                caria: { used: 2000000, budget: 8000000, estimate: 2000000, count: 12, slots: 3 },
+              },
+            },
+          },
+        }
+      : {}),
     totalMemoryBytes: 16 * 1024 ** 3,
     availableMemoryBytes: 10 * 1024 ** 3,
     cpuUtilization: 0.21,
@@ -466,6 +500,22 @@ describe("SidebarHostStats", () => {
     expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
       environmentId: "r",
       input: { host: "r", setting: "maxRuns", value: 5 },
+    });
+    await userEvent.click(popup.getByText(/Memory guard/));
+    await expect.element(popup.getByText("Resource history")).toBeVisible();
+    await userEvent.click(popup.getByText("7d", { exact: true }));
+    await expect.element(popup.getByText("41%", { exact: true })).toBeVisible();
+    await userEvent.click(popup.getByText("Temporary exception"));
+    await userEvent.fill(popup.getByPlaceholder("dev/rawrust"), "dev/rawrust");
+    await userEvent.click(popup.getByRole("button", { name: "Grant or extend" }));
+    expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
+      environmentId: "r",
+      input: { setting: "memoryException", target: "dev/rawrust", gib: 36, minutes: 60 },
+    });
+    await userEvent.click(popup.getByRole("button", { name: "Revoke" }));
+    expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
+      environmentId: "r",
+      input: { setting: "memoryException", target: "dev/rawrust", gib: 0, minutes: 0 },
     });
   });
 });

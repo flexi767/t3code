@@ -161,7 +161,44 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+const ResourceBucket = Schema.Struct({
+  at: NonNegativeInt,
+  cpu: Schema.NullOr(NonNegativeInt),
+  ram: NonNegativeInt,
+  swap: NonNegativeInt,
+  free: Schema.NullOr(NonNegativeInt),
+});
 export const MemoryGuardSnapshot = Schema.Struct({
+  resources: Schema.optionalKey(
+    Schema.Struct({
+      host: Schema.optionalKey(Schema.String),
+      independent: Schema.Boolean,
+      enforceBudgets: Schema.Boolean,
+      total: NonNegativeInt,
+      available: Schema.NullOr(NonNegativeInt),
+      cpu: Schema.NullOr(NonNegativeInt),
+      free: Schema.NullOr(NonNegativeInt),
+      hourly: Schema.Array(ResourceBucket),
+      daily: Schema.Array(ResourceBucket),
+      projects: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          used: NonNegativeInt,
+          budget: NonNegativeInt,
+          estimate: NonNegativeInt,
+          count: NonNegativeInt,
+          slots: NonNegativeInt,
+        }),
+      ),
+      incidents: Schema.Array(
+        Schema.Struct({ time: NonNegativeInt, kind: Schema.String, detail: Schema.String }),
+      ),
+      diskHours: Schema.NullOr(NonNegativeInt),
+      diskRisk: Schema.Boolean,
+      workerMib: NonNegativeInt,
+      workers: NonNegativeInt,
+    }),
+  ),
   time: NonNegativeInt,
   enforcing: Schema.Boolean,
   warnGib: NonNegativeInt,

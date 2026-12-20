@@ -62,10 +62,29 @@ const CaiSettings = Schema.Struct({
     drain: Schema.Record(Schema.String, Schema.Boolean),
     maxRuns: Schema.Record(Schema.String, Schema.Number),
     verifySlots: Schema.Record(Schema.String, Schema.Number),
+    testMemoryMb: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+    workerTokens: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
   }),
 });
 const decodeCaiSettings = Schema.decodeUnknownEffect(Schema.fromJsonString(CaiSettings));
 
+export function memoryExceptionArgs(
+  home: string,
+  input: Extract<FactoryHostSettingInput, { setting: "memoryException" }>,
+) {
+  const { target, gib, minutes } = input;
+  const args = /^[1-9]\d{0,8}$/.test(target)
+    ? ["--pid", target]
+    : /^(dev|\.t3\/worktrees)\/(rawrust|caria|factory|t3code|scrapeui|informex|transcripts)$/.test(
+          target,
+        )
+      ? ["--project", home + "/" + target]
+      : null;
+  if (!args || minutes > 1440 || gib > 4096 || (minutes === 0) !== (gib === 0)) return null;
+  return minutes === 0
+    ? [...args, "--remove"]
+    : [...args, "--gib", String(gib), "--minutes", String(minutes)];
+}
 const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
   const { dbPath } = yield* ServerConfig.ServerConfig;
   const { join } = yield* Path.Path;
@@ -147,6 +166,8 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
           drain: settings.drain[host] ?? false,
           maxRuns: settings.maxRuns[host] ?? 0,
           verifySlots: settings.verifySlots[host] ?? 1,
+          ...(settings.testMemoryMb?.[host] ? { testMemoryMb: settings.testMemoryMb[host] } : {}),
+          ...(settings.workerTokens?.[host] ? { workerTokens: settings.workerTokens[host] } : {}),
         },
       ]),
     );
@@ -154,6 +175,20 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
 
   const setFactorySetting = Effect.fn("FleetRolloutDiagnostics.setFactorySetting")(
     function* (input: FactoryHostSettingInput) {
+      if (input.setting === "memoryException") {
+        // This authorized RPC executes on the selected environment only. No shell or arbitrary paths.
+        if (dbPath !== join(home, "userdata", "statev2.sqlite")) return null;
+        const args = memoryExceptionArgs(caiEnv.HOME, input);
+        if (!args) return null;
+        const result = yield* processes.run({
+          command: join(caiEnv.HOME, ".local", "bin", "t3-memory-exception"),
+          args,
+          env: caiEnv,
+          timeout: "5 seconds",
+          maxOutputBytes: 16384,
+        });
+        return result.code === 0 ? {} : null;
+      }
       if (!/^[a-z0-9-]+$/.test(input.host)) return null;
       yield* runCai([
         "set",

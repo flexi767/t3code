@@ -13,6 +13,8 @@ use sysinfo::{Pid, System};
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Status {
+    #[serde(default)]
+    pub resources: super::resources::Resources,
     pub time: u64,
     pub monitor_pid: u32,
     pub interval_seconds: u64,

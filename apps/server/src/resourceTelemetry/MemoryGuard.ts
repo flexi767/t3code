@@ -24,6 +24,11 @@ export function holdReason(
 ) {
   if (!status || !status.enforcing || now < status.time || now - status.time > 45) return;
   if (status.pressureHold) return "Factory launch paused while host memory recovers.";
+  const resources = status.resources;
+  const budget = resources?.projects[project.toLowerCase()];
+  if (resources?.enforceBudgets && (resources.diskRisk || budget?.slots === 0)) {
+    return "Factory launch paused until disk and project memory budgets have room.";
+  }
   const key = project + "/" + branch.replace(/-try\d+$/, "");
   const until = status.cooldowns[key];
   if (until !== undefined && until > now)

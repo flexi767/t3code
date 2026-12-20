@@ -9,7 +9,7 @@ const MAX_IN_FLIGHT: usize = 3;
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiskSpace {
-    free: u64,
+    pub(crate) free: u64,
     total: u64,
     inodes_free: u64,
 }

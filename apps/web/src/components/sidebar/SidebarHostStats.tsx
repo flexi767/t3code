@@ -9,6 +9,7 @@ import {
 import type {
   EnvironmentId,
   FactoryHostActivity,
+  FactoryHostSettings,
   MemoryGuardSnapshot,
   FleetRolloutBlockers,
   FleetRolloutStatus,
@@ -41,6 +42,7 @@ import {
   useFactoryHostActivity,
   useFactoryHostControls,
 } from "./SidebarFactoryHostActivity";
+import { GrantEditor, GuardNotice, Placement, ResourceHistory } from "./GuardResources";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
 import { ThreadModelUsage } from "./SidebarThreadModelUsage";
 import type { SidebarProviderEntry } from "./SidebarThreadRow";
@@ -276,7 +278,13 @@ function HostRow({
         ) : null}
       </div>
       {connected && snapshot?.memoryGuard ? (
-        <MemoryGuardPanel environmentId={environmentId} guard={snapshot.memoryGuard} />
+        <MemoryGuardPanel
+          environmentId={environmentId}
+          guard={snapshot.memoryGuard}
+          config={
+            controls?.settings[snapshot.memoryGuard.resources?.host ?? label.trim().toLowerCase()]
+          }
+        />
       ) : null}
       {connected && snapshot?.rollout ? (
         <RolloutPhase environmentId={environmentId} rollout={snapshot.rollout} />
@@ -379,6 +387,19 @@ export function FleetHostRows({
           : "divide-y divide-border/60"
       }
     >
+      {stats && controls && factoryActivity ? (
+        <Placement
+          settings={controls.settings}
+          running={
+            new Map(
+              environments.map((e) => [
+                e.environmentId,
+                activeByHost.get(e.environmentId)?.length ?? 0,
+              ]),
+            )
+          }
+        />
+      ) : null}
       {environments.map((environment) => (
         <div
           key={environment.environmentId}
@@ -426,6 +447,7 @@ export function SidebarHostStats({
           render={
             <PopoverTrigger render={<SidebarMenuButton aria-label={gt`Host stats`} size="icon" />}>
               <ActivityIcon />
+              <GuardNotice />
             </PopoverTrigger>
           }
         />
@@ -439,6 +461,7 @@ export function SidebarHostStats({
             <PopoverTitle>
               <T>Host stats</T>
             </PopoverTitle>
+            <GuardNotice expanded />
             <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label={gt`Close`} />}>
               <XIcon />
             </PopoverClose>
@@ -462,7 +485,9 @@ export function SidebarHostStats({
 function MemoryGuardPanel({
   environmentId,
   guard,
+  config,
 }: {
+  config: FactoryHostSettings[string] | undefined;
   environmentId: EnvironmentId;
   guard: MemoryGuardSnapshot;
 }) {
@@ -500,6 +525,10 @@ function MemoryGuardPanel({
         <p>
           {gt`Warning / hard limit`} · {guard.warnGib} / {guard.hardGib} GiB
         </p>
+        {guard.resources ? <ResourceHistory stats={guard.resources} config={config} /> : null}
+        {guard.enforcing && !stale ? (
+          <GrantEditor environmentId={environmentId} base={guard.hardGib} />
+        ) : null}
         {Array.from(new Set(guard.exceptions)).map((item) => (
           <p key={item} className="break-words">
             {gt`Exception`} · {item}

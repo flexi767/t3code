@@ -1382,15 +1382,29 @@ const WsServerGetFactoryHostActivityRpc = Rpc.make(WS_METHODS.serverGetFactoryHo
 
 export const FactoryHostSettings = Schema.Record(
   Schema.String,
-  Schema.Struct({ drain: Schema.Boolean, maxRuns: NonNegativeInt, verifySlots: NonNegativeInt }),
+  Schema.Struct({
+    drain: Schema.Boolean,
+    maxRuns: NonNegativeInt,
+    verifySlots: NonNegativeInt,
+    testMemoryMb: Schema.optionalKey(NonNegativeInt),
+    workerTokens: Schema.optionalKey(NonNegativeInt),
+  }),
 );
 export type FactoryHostSettings = typeof FactoryHostSettings.Type;
 
-export const FactoryHostSettingInput = Schema.Struct({
-  host: TrimmedNonEmptyString,
-  setting: Schema.Literals(["drain", "maxRuns", "verifySlots"]),
-  value: Schema.Union([Schema.Boolean, NonNegativeInt]),
-});
+export const FactoryHostSettingInput = Schema.Union([
+  Schema.Struct({
+    host: TrimmedNonEmptyString,
+    setting: Schema.Literals(["drain", "maxRuns", "verifySlots"]),
+    value: Schema.Union([Schema.Boolean, NonNegativeInt]),
+  }),
+  Schema.Struct({
+    setting: Schema.Literal("memoryException"),
+    target: TrimmedNonEmptyString,
+    gib: NonNegativeInt,
+    minutes: NonNegativeInt,
+  }),
+]);
 export type FactoryHostSettingInput = typeof FactoryHostSettingInput.Type;
 
 const WsServerGetFactoryHostSettingsRpc = Rpc.make(WS_METHODS.serverGetFactoryHostSettings, {
