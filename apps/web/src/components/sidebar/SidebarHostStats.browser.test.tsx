@@ -136,8 +136,8 @@ function resources(id: string) {
   };
 }
 const settings = {
-  m5: { drain: true, maxRuns: 6, verifySlots: 3 },
-  r: { drain: false, maxRuns: 8, verifySlots: 3 },
+  m5: { drain: false, moveDrain: true, maxRuns: 6, verifySlots: 3 },
+  r: { drain: false, moveDrain: false, maxRuns: 8, verifySlots: 3 },
 };
 const activity = {
   version: 1,
@@ -470,7 +470,7 @@ describe("SidebarHostStats", () => {
   it("drains a host and changes its agents and verifies in the Factory", async () => {
     using setFactorySetting = vi
       .spyOn(serverEnvironment.setFactoryHostSetting, "run")
-      .mockReturnValue(Effect.succeed(null));
+      .mockReturnValue(Effect.succeed(settings));
     using _clock = vi
       .spyOn(secondTick, "getSnapshot")
       .mockReturnValue(Date.parse("2026-12-03T19:17:00Z"));
@@ -489,7 +489,12 @@ describe("SidebarHostStats", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Host stats" }));
     const popup = page.getByRole("dialog", { name: "Host stats" });
-    await expect.element(popup.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect.element(popup.getByText("move-host", { exact: true })).toBeVisible();
+    await userEvent.click(popup.getByRole("button", { name: "Resume" }));
+    expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
+      environmentId: "r",
+      input: { host: "m5", setting: "resumeMove", expectedDrain: false },
+    });
     await userEvent.click(popup.getByRole("button", { name: "Drain" }));
     expect(setFactorySetting).toHaveBeenLastCalledWith(registry, {
       environmentId: "r",

@@ -57,6 +57,10 @@ const readFactoryActivity = HttpClient.get("http://127.0.0.1:43002/api/t3/host-a
   Effect.provide(FetchHttpClient.layer),
 );
 
+const decodeControlLabels = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
 const CaiSettings = Schema.Struct({
   settings: Schema.Struct({
     drain: Schema.Record(Schema.String, Schema.Boolean),
@@ -155,15 +159,31 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
       maxOutputBytes: 256 * 1024,
     });
 
+  // Dispatch also honors drain:<host> on the Caria control issue. Never
+  // interpret an unavailable control issue as an empty set of drains.
+  const controlLabels = Effect.gen(function* () {
+    const result = yield* processes.run({
+      command: "gh",
+      args: ["api", "repos/flexi767/caria/issues/1", "--jq", "[.labels[].name]"],
+      env: caiEnv,
+      timeout: "5 seconds",
+      maxOutputBytes: 16384,
+    });
+    if (result.code !== 0 || result.stdoutTruncated) return null;
+    return yield* decodeControlLabels(result.stdout);
+  }).pipe(Effect.orElseSucceed(() => null));
+
   const factorySettings = Effect.fn("FleetRolloutDiagnostics.factorySettings")(function* () {
     const result = yield* runCai(["settings", "--json"]);
     if (result.code !== 0) return null;
     const { settings } = yield* decodeCaiSettings(result.stdout);
+    const labels = yield* controlLabels;
     return Object.fromEntries(
       Object.keys(settings.maxRuns).map((host) => [
         host,
         {
           drain: settings.drain[host] ?? false,
+          moveDrain: labels?.includes(`drain:${host}`) ?? null,
           maxRuns: settings.maxRuns[host] ?? 0,
           verifySlots: settings.verifySlots[host] ?? 1,
           ...(settings.testMemoryMb?.[host] ? { testMemoryMb: settings.testMemoryMb[host] } : {}),
@@ -190,7 +210,35 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
         return result.code === 0 ? {} : null;
       }
       if (!/^[a-z0-9-]+$/.test(input.host)) return null;
-      yield* runCai([
+      if (input.setting === "resumeMove") {
+        // Only an explicit resume of the displayed move drain may cancel moves.
+        const current = (yield* factorySettings())?.[input.host];
+        if (!current?.moveDrain || current.drain !== input.expectedDrain) return null;
+        if (current.drain) {
+          const cleared = yield* runCai([
+            "set",
+            input.host,
+            "drain",
+            "off",
+            "--reason",
+            "T3 Code host stats",
+          ]);
+          if (cleared.code !== 0) return null;
+        }
+        const resumed = yield* processes.run({
+          command: "cai",
+          args: ["move-host", "--undrain", input.host],
+          cwd: join(caiEnv.HOME, "dev", "caria"),
+          env: caiEnv,
+          timeout: "30 seconds",
+          maxOutputBytes: 16384,
+        });
+        if (resumed.code !== 0) return null;
+        const updated = yield* factorySettings();
+        const host = updated?.[input.host];
+        return host?.moveDrain === false && !host.drain ? updated : null;
+      }
+      const result = yield* runCai([
         "set",
         input.host,
         input.setting,
@@ -198,6 +246,7 @@ const make = Effect.fn("FleetRolloutDiagnostics.make")(function* () {
         "--reason",
         "T3 Code host stats",
       ]);
+      if (result.code !== 0) return null;
       return yield* factorySettings();
     },
     Effect.orElseSucceed(() => null),

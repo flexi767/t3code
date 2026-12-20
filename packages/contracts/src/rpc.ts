@@ -1384,6 +1384,7 @@ export const FactoryHostSettings = Schema.Record(
   Schema.String,
   Schema.Struct({
     drain: Schema.Boolean,
+    moveDrain: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
     maxRuns: NonNegativeInt,
     verifySlots: NonNegativeInt,
     testMemoryMb: Schema.optionalKey(NonNegativeInt),
@@ -1393,6 +1394,11 @@ export const FactoryHostSettings = Schema.Record(
 export type FactoryHostSettings = typeof FactoryHostSettings.Type;
 
 export const FactoryHostSettingInput = Schema.Union([
+  Schema.Struct({
+    host: TrimmedNonEmptyString,
+    setting: Schema.Literal("resumeMove"),
+    expectedDrain: Schema.Boolean,
+  }),
   Schema.Struct({
     host: TrimmedNonEmptyString,
     setting: Schema.Literals(["drain", "maxRuns", "verifySlots"]),

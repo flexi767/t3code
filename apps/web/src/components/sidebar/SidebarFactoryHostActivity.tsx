@@ -11,6 +11,8 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import { useState } from "react";
+
 import { useClientSettings } from "../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
@@ -21,6 +23,7 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatNumericDateTime } from "../../timestampFormat";
 import { InlineButton } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { toastManager } from "../ui/toast";
 import { HostActivityElapsed } from "./SidebarHostPressureWarning";
 import { ThreadModelUsage } from "./SidebarThreadModelUsage";
 import type { SidebarProviderEntry } from "./SidebarThreadRow";
@@ -75,6 +78,7 @@ export function useFactoryHostControls(
       ? serverEnvironment.factoryHostSettings({ environmentId, input: {} })
       : null,
   );
+  const gt = useGT();
   const run = useAtomCommand(serverEnvironment.setFactoryHostSetting);
   if (query.error !== null || query.data === null) return null;
   return {
@@ -83,7 +87,10 @@ export function useFactoryHostControls(
       environmentId !== null && canWrite
         ? async (input) => {
             const result = await run({ environmentId, input });
-            if (result._tag === "Success") query.refresh();
+            query.refresh();
+            if (result._tag === "Success" && result.value === null) {
+              toastManager.add({ type: "error", title: gt`Could not confirm the Factory change` });
+            }
           }
         : null,
   };
@@ -139,22 +146,44 @@ export function FactoryHostControlsRow({
   controls: FactoryHostControls;
 }) {
   const gt = useGT();
+  const [pending, setPending] = useState(false);
   const entries = Object.entries(controls.settings);
   const entry =
     entries.find(([host]) => host === normalizedHost(environment.label)) ??
     entries.find(([host]) => isHost(environment, host));
   if (!entry) return null;
-  const [host, { drain, maxRuns, verifySlots }] = entry;
+  const [host, { drain, moveDrain, maxRuns, verifySlots }] = entry;
+  const draining = drain || moveDrain === true;
+  const moveSource = "move-host";
   const { set } = controls;
   return (
     <span className="inline-flex items-center gap-x-2 text-2xs text-muted-foreground [&_[data-slot=inline-button]]:text-2xs [&_[data-slot=inline-button]]:font-normal [&_[data-slot=select-trigger]]:h-auto [&_[data-slot=select-trigger]]:gap-0.5 [&_[data-slot=select-trigger]]:px-0.5 [&_[data-slot=select-trigger]]:text-2xs">
       <InlineButton
-        disabled={set === null}
-        onClick={() => void set?.({ host, setting: "drain", value: !drain })}
+        disabled={set === null || pending || moveDrain == null}
+        onClick={() => {
+          if (!set || pending || moveDrain == null) return;
+          setPending(true);
+          void set(
+            moveDrain
+              ? { host, setting: "resumeMove", expectedDrain: drain }
+              : { host, setting: "drain", value: !drain },
+          ).finally(() => setPending(false));
+        }}
       >
-        {drain ? gt`Resume` : gt`Drain`}
+        {draining ? gt`Resume` : gt`Drain`}
       </InlineButton>
-      {drain ? <span>{gt`Draining`}</span> : null}
+      {draining ? <span>{gt`Draining`}</span> : null}
+      {moveDrain ? (
+        <span>
+          {drain ? gt`Settings` + " + " : ""}
+          {moveSource}
+        </span>
+      ) : null}
+      {moveDrain == null ? (
+        <span>
+          {moveSource} · {gt`Unknown`}
+        </span>
+      ) : null}
       <CountSelect
         label={gt`Agents`}
         value={maxRuns}
