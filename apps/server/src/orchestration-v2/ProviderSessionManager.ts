@@ -377,7 +377,7 @@ export class ProviderSessionManagerV2 extends Context.Service<
 
 interface LiveSessionEntry {
   readonly attachedThreadIds: ReadonlySet<ThreadId>;
-  readonly idleDetachedThreadId?: ThreadId;
+  readonly lastDetachedThreadId?: ThreadId;
   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
   /** Scope revocation to recorded credential ids so superseded sessions cannot revoke replacements opened before detach. */
   readonly mcpCredentialIdByThread: ReadonlyMap<ThreadId, string>;
@@ -1190,13 +1190,13 @@ export const layerWithOptions = (
         const isLatestOpen = Effect.sync(
           () => latestOpenGeneration.get(key) === input.entry.openGeneration,
         );
-        const { attachedThreadIds, idleDetachedThreadId } = input.entry;
-        // With every thread idle-detached, the status still needs a thread to persist through;
+        const { attachedThreadIds, lastDetachedThreadId } = input.entry;
+        // With every thread detached, the status still needs a thread to persist through;
         // detaching it again in the same write keeps live clients from re-adding the session.
-        const viaDetached = attachedThreadIds.size === 0 && idleDetachedThreadId !== undefined;
+        const viaDetached = attachedThreadIds.size === 0 && lastDetachedThreadId !== undefined;
         yield* writeProviderSessionEvents({
           runtime: input.entry.runtime,
-          threadIds: viaDetached ? [idleDetachedThreadId] : attachedThreadIds,
+          threadIds: viaDetached ? [lastDetachedThreadId] : attachedThreadIds,
           type: "provider-session.updated",
           payload,
           onlyIf: isLatestOpen,
@@ -1205,7 +1205,7 @@ export const layerWithOptions = (
                 append: [
                   yield* makeIdleDetachEvent({
                     runtime: input.entry.runtime,
-                    threadId: idleDetachedThreadId,
+                    threadId: lastDetachedThreadId,
                   }),
                 ],
               }
@@ -2759,7 +2759,7 @@ export const layerWithOptions = (
                       new Map(current).set(key, {
                         ...latest,
                         attachedThreadIds,
-                        ...(detach ? { idleDetachedThreadId: input.threadId } : {}),
+                        ...(detach ? { lastDetachedThreadId: input.threadId } : {}),
                       }),
                     ] as const;
                   }),
@@ -4343,6 +4343,7 @@ export const layerWithOptions = (
               const updatedEntry = {
                 ...entry,
                 attachedThreadIds,
+                lastDetachedThreadId: input.threadId,
                 loadedProviderThreadKeyByThread,
                 mcpCredentialIdByThread,
                 idleThreadUnloads,

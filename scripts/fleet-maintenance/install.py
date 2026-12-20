@@ -15,7 +15,7 @@ path = ":".join([str(home/".local/bin"), str(home/".bun/bin"), "/opt/homebrew/bi
                  str(home/".local/share/mise/shims"), "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
 if not remove:
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    for file in ("maintain.py", "npm.cjs", "worktrees.mjs", "collect.py", "install.py"):
+    for file in ("retire.py", "maintain.py", "npm.cjs", "worktrees.mjs", "collect.py", "install.py"):
         src = Path(__file__).with_name(file)
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
             tmp.write(src.read_bytes())
@@ -90,5 +90,5 @@ WantedBy=timers.target
         if os.uname().nodename.split(".")[0] == "r":
             systemctl("enable","--now",schedule.name)
 if remove:
-    for file in ("maintain.py", "npm.cjs", "worktrees.mjs", "collect.py", "install.py"):
+    for file in ("retire.py", "maintain.py", "npm.cjs", "worktrees.mjs", "collect.py", "install.py"):
         (root/file).unlink(missing_ok=True)

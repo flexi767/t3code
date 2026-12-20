@@ -204,6 +204,31 @@ or 20 GiB free. At 06:15 UTC R reads those files over SSH and publishes numeric
 Growth starts with the second sample and measures the change since the preceding
 report. Check `t3_storage_stale` for missing or expired reports.
 
+The daily pass also checks generated Cargo debug subdirectories after 14 days,
+Caria benchmark clones and fixtures after 48 hours, and superseded Antigravity
+temporary runtimes after seven days. It checks ownership, recent writes and open
+handles. Cargo caches require a free lock. Benchmark logs, result files and
+patches stay in the benchmark directory. Temporary Caria release and verify
+worktrees require seven idle days, a closed issue, no active T3 references,
+a clean checkout and ancestry on origin/production or origin/main respectively.
+A one-time marker at `~/.local/state/t3-clean-chromium-once` requests removal
+of Chromium's default disk and code caches only after the browser is closed.
+
+Weekly maintenance prunes uv and Homebrew caches and expires idle Lima
+downloads after 30 days. R only inventories unused Docker images. On K, R2
+and S, only unused local images older than 30 days with the explicit label
+`t3.maintenance.disposable=true` are eligible. No volume pruning runs.
+
+Daily measurements also cover development checkouts, T3 worktrees, scratch,
+userdata, selected temporary jobs and package stores. These can overlap.
+Growth above 5 GiB per directory over a 20–30 hour sampling interval appears
+in `largeGrowthBytes`, the system log and `t3_storage_large_daily_growth_bytes`.
+An extra run within 20 hours retains the baseline. A missed day resets it.
+
+Use `maintain.py --measure` to publish a fresh measurement without running
+cleanup. The report includes separate Factory and Caria Git pack measurements,
+T3 backups, Caria web builds and the RawRust engine cache.
+
 ## Per-process memory guard
 
 On macOS and Linux hosts with Factory host reporting, the Rust workload sampler

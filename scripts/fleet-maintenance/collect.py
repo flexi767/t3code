@@ -21,7 +21,11 @@ def metrics(host, data, now):
              gauge("stale", not 0 <= now-stamp < 36*3600),
              gauge("low_disk", data["lowDisk"]), gauge("free_bytes", data["freeBytes"]),
              gauge("total_bytes", data["totalBytes"]), gauge("errors", len(data["errors"]))]
-    for key in ("builds", "staging", "npm", "bun", "playwright", "graph", "fixtures"):
+    for key in ("builds", "staging", "npm", "bun", "playwright", "graph", "fixtures",
+                "worktrees", "userdata", "scratch", "cargo", "uv", "brew", "lima", "dev", "cariaVolume", "pnpm", "temporary",
+                "factoryPacks", "cariaPacks", "backups", "webBuild", "rawrust"):
+        if key in data.get("largeGrowthBytes", {}):
+            lines.append(gauge("large_daily_growth_bytes", data["largeGrowthBytes"][key], key))
         if key in data["cacheBytes"]:
             lines.append(gauge("cache_bytes", data["cacheBytes"][key], key))
         if key in data["growthBytes"]:

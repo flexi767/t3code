@@ -13,6 +13,8 @@ import sys
 import tempfile
 import time
 
+import retire
+
 HOME = Path.home()
 STATE = HOME / ".t3/userdata"
 REPORT = STATE / "host-disk-v1.json"
@@ -35,13 +37,17 @@ def owned(p):
 def size(p):
     if not p.exists():
         return 0
-    # A fixture can disappear while du is traversing the cache.
-    for attempt in range(3):
-        try:
-            return int(run(["du", "-sk", str(p)]).split()[0]) * 1024
-        except subprocess.CalledProcessError:
-            if attempt == 2:
-                raise
+    # Jobs create and unlink temporary files during the walk. du still
+    # returns the observed total. Never mask permissions or other errors.
+    result = subprocess.run(["du","-sk",str(p)], env={**os.environ,"LC_ALL":"C"},
+                            capture_output=True, timeout=300)
+    if result.returncode:
+        errors = result.stderr.splitlines()
+        if not errors or not all(line.endswith(b"No such file or directory") for line in errors):
+            result.check_returncode()
+        if not p.exists():
+            return 0
+    return int(result.stdout.split()[0])*1024
 
 
 def trim(entries, budget, cutoff, apply):
@@ -165,6 +171,22 @@ def eligible(p, repo, now):
     return datetime.datetime.fromisoformat(issue["closed_at"].replace("Z", "+00:00")).timestamp() < now-7*DAY
 
 
+def protected_paths():
+    with sqlite3.connect((STATE / "statev2.sqlite").as_uri()+"?mode=ro", uri=True) as db:
+        protected = [v for v, in db.execute("select workspace_root from projection_projects where deleted_at is null") if v]
+        for row, in db.execute("select payload_json from orchestration_v2_projection_threads where deleted_at is null"):
+            t = json.loads(row)
+            if t.get("worktreePath") and not t.get("archivedAt"):
+                protected.append(t["worktreePath"])
+    return protected
+
+
+def temporary(now, apply):
+    if not any(retire.TMP.glob("caria-release-*")) and not any(retire.TMP.glob("caria-verify-*")):
+        return []
+    return retire.temporary(now, apply, protected_paths())
+
+
 def worktrees(now, apply):
     # Factory owns normal issue cleanup. Only consider missed checkouts linked to closed issues.
     roots = HOME / ".t3/worktrees"
@@ -176,12 +198,7 @@ def worktrees(now, apply):
         candidates = [str(p) for p in directory.iterdir() if eligible(p, repo, now)]
         if not candidates:
             continue
-        with sqlite3.connect((STATE / "statev2.sqlite").as_uri()+"?mode=ro", uri=True) as db:
-            protected = [v for v, in db.execute("select workspace_root from projection_projects where deleted_at is null") if v]
-            for row, in db.execute("select payload_json from orchestration_v2_projection_threads where deleted_at is null"):
-                t = json.loads(row)
-                if t.get("worktreePath") and not t.get("archivedAt"):
-                    protected.append(t["worktreePath"])
+        protected = protected_paths()
         allowed = [p for p in candidates if not any(os.path.realpath(v)==p or
                    os.path.realpath(v).startswith(p+"/") for v in protected)]
         if allowed:
@@ -191,15 +208,40 @@ def worktrees(now, apply):
     return found
 
 
+def footprint():
+    # Keep path labels bounded and never descend into personal downloads.
+    return dict(factoryPacks=HOME/'dev/factory/.git/objects/pack', cariaPacks=HOME/'dev/caria/.git/objects/pack',
+                backups=HOME/'.t3/backups', webBuild=HOME/'.cache/caria/web-build',
+                rawrust=HOME/'.cache/rawrust-engine-cargo-cache', worktrees=HOME/'.t3/worktrees', userdata=STATE, scratch=HOME/'.t3/scratch',
+                cargo=HOME/'.cargo/registry', uv=HOME/'.cache/uv', brew=CACHE/'Homebrew',
+                lima=CACHE/'lima/download', dev=HOME/'dev', cariaVolume=Path('/Volumes/caria-work/t3-worktrees'),
+                pnpm=HOME/('Library/pnpm' if sys.platform=='darwin' else '.local/share/pnpm'))
+
+
+def daily_growth(report, old):
+    now = report['reportedAt']
+    baseline = old.get('dailyBaseline') or {'stamp':old.get('reportedAt',0),'sizes':old.get('cacheBytes',{})}
+    delta = now-baseline['stamp']
+    report['largeGrowthBytes'] = {}
+    if 20*3600000 <= delta <= 30*3600000:
+        report['largeGrowthBytes'] = {key:n-baseline['sizes'][key] for key,n in report['cacheBytes'].items()
+                                      if key in baseline['sizes'] and n-baseline['sizes'][key] > 5*GIB}
+    if delta >= 20*3600000 or delta < 0:
+        baseline = {'stamp':now,'sizes':report['cacheBytes']}
+    report['dailyBaseline'] = baseline
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--apply", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true")
+    mode.add_argument("--measure", action="store_true", help="publish sizes without running cleanup")
     parser.add_argument("--weekly", action="store_true")
     args = parser.parse_args()
     now = time.time()
     old = json.loads(REPORT.read_text()) if REPORT.exists() else {}
     last_weekly = datetime.date.fromtimestamp(old.get("weeklyAt", 0))
-    weekly = args.weekly or (datetime.date.today() - last_weekly).days >= 7
+    weekly = not args.measure and (args.weekly or (datetime.date.today() - last_weekly).days >= 7)
     report = dict(version=1, reportedAt=int(now*1000), weeklyAt=old.get("weeklyAt", 0),
                   errors={}, actions={}, cacheBytes={}, growthBytes={})
     try:
@@ -215,36 +257,50 @@ def main():
         total, _, free = shutil.disk_usage(STATE)
         report["source"] = "disk_usage"
     report.update(freeBytes=free, totalBytes=total, lowDisk=free < max(total*.1, 20*GIB))
-    jobs = {"graphBytes": graph, "fixtureBytes": fixtures, "worktrees": worktrees}
+    jobs = {"graphBytes": graph, "fixtureBytes": fixtures, "worktrees": worktrees,
+            "rust":retire.rust, "benchmarks":retire.benchmarks, "runtimes":retire.runtimes,
+            "temporary":temporary, "chromium":retire.chromium}
     if weekly:
-        jobs.update(browsers=browsers, packages=packages)
+        jobs.update(browsers=browsers, packages=packages, extraPackages=retire.packages, docker=retire.docker)
+    if args.measure:
+        jobs = {}
     for name, fn in jobs.items():
         try:
             report["actions"][name] = fn(now, args.apply)
         except Exception as e:
             report["errors"][name] = type(e).__name__ + (f" exit {e.returncode}" if isinstance(e, subprocess.CalledProcessError) else "")
-    if weekly and not {"packages","browsers"}.intersection(report["errors"]) and not report["actions"]["packages"].get("npm", {}).get("busy"):
+    if weekly and not {"packages","browsers","extraPackages","docker"}.intersection(report["errors"]) and not report["actions"]["packages"].get("npm", {}).get("busy"):
         report["weeklyAt"] = int(now)
     for key, path in dict(graph=GRAPH, fixtures=FIXTURES, playwright=PLAYWRIGHT,
                           npm=HOME/".npm/_cacache", bun=CACHE/"bun", builds=HOME/".t3/builds",
-                          staging=HOME/".t3/fleet-staging").items():
+                          staging=HOME/".t3/fleet-staging", **footprint()).items():
         try:
-            value = size(path)
+            value = size(path) if path.resolve() == path else 0
             report["cacheBytes"][key] = value
             if key in old.get("cacheBytes", {}):
                 report["growthBytes"][key] = value - old["cacheBytes"][key]
         except Exception as e:
             report["errors"][key] = type(e).__name__
+    try:
+        temporary_bytes = sum(size(d) for d in retire.TMP.iterdir()
+                              if d.name.startswith(('cai-bench-','cai-run-','caria-verify-','caria-release-'))
+                              and retire.local(d))
+        report['cacheBytes']['temporary'] = temporary_bytes
+        if 'temporary' in old.get('cacheBytes',{}):
+            report['growthBytes']['temporary'] = temporary_bytes-old['cacheBytes']['temporary']
+    except Exception as e:
+        report['errors']['temporarySize'] = type(e).__name__
+    daily_growth(report, old)
     report["previousAt"] = old.get("reportedAt")
-    report["weeklyActions"] = ({k: report["actions"][k] for k in ("browsers", "packages")
+    report["weeklyActions"] = ({k: report["actions"][k] for k in ("browsers", "packages", "extraPackages", "docker")
                                 if k in report["actions"]} if weekly else old.get("weeklyActions", {}))
-    if args.apply:
+    if args.apply or args.measure:
         with tempfile.NamedTemporaryFile(mode="w", dir=STATE, delete=False) as out:
             json.dump(report, out)
         os.replace(out.name, REPORT)
-        if report["lowDisk"] or report["errors"]:
+        if report["lowDisk"] or report["errors"] or report["largeGrowthBytes"]:
             subprocess.run(["logger", "-t", "t3-fleet-maintenance",
-                            f"lowDisk={report['lowDisk']} freeGiB={free/GIB:.1f} errors={report['errors']}"])
+                            f"lowDisk={report['lowDisk']} freeGiB={free/GIB:.1f} errors={report['errors']} growth={report['largeGrowthBytes']}"])
     print(json.dumps(report))
     return int(bool(report["errors"]))
 
