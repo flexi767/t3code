@@ -168,6 +168,40 @@ fn grants(dir: &Path, now: u64, base: u32) -> Vec<Grant> {
         .collect()
 }
 
+// A shared checkout is an admission boundary, never a signal target.
+fn test_groups<'a>(
+    workers: impl Iterator<Item = (&'a Row, &'a Path)>,
+    warn: u64,
+) -> impl Iterator<Item = (Row, &'a Path)> {
+    let mut groups = HashMap::new();
+    for (r, cwd) in workers {
+        if r.own && r.name == "bun test" {
+            let (count, kib) = groups.entry(cwd).or_insert((0usize, 0u64));
+            *count += 1;
+            *kib = kib.saturating_add(r.kib);
+        }
+    }
+    groups.into_iter().filter_map(move |(cwd, (count, kib))| {
+        if count < 2 || kib < warn {
+            return None;
+        }
+        Some((
+            Row {
+                id: "bun-test-group".into(),
+                name: format!("bun test ×{count}"),
+                own: true,
+                kib,
+                project: "unknown",
+                ppid: 0,
+                tree: String::new(),
+                after3: None,
+                after8: None,
+            },
+            cwd,
+        ))
+    })
+}
+
 pub(super) fn run(
     dir: &Path,
     settings: &Settings,
@@ -205,7 +239,12 @@ pub(super) fn run(
         ));
     }
     let warn = u64::from(policy.warn_gib) * GIB;
-    if !rows.values().any(|r| r.kib >= warn && r.own) {
+    let workers = rows.iter().filter_map(|(&pid, r)| {
+        let cwd = sys.process(Pid::from_u32(pid))?.cwd()?;
+        Some((r, cwd))
+    });
+    let mut groups = test_groups(workers, warn).peekable();
+    if groups.peek().is_none() && !rows.values().any(|r| r.kib >= warn && r.own) {
         return Ok(());
     }
     let mut log = fs::OpenOptions::new()
@@ -214,6 +253,13 @@ pub(super) fn run(
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(dir.join("guard.log"))?;
+    for (group, cwd) in groups {
+        state.fast = true;
+        state.pressure_hold = true;
+        let task = super::status::task(cwd).unwrap_or_default();
+        state.event("warning", &group, &task);
+        event(&mut log, "group-warning", &group, warn)?;
+    }
     let tasks = super::status::tasks(rows, sys, warn);
     let mut pending = Vec::new();
     for (&pid, r) in rows.iter() {
@@ -478,6 +524,22 @@ mod tests {
         .unwrap();
     }
     #[test]
+    fn aggregate_admission_requires_multiple_owned_tests_in_one_checkout() {
+        let mut a = row(10, 1, 2 * GIB);
+        a.name = "bun test".into();
+        let mut b = row(11, 1, GIB);
+        b.name = "bun test".into();
+        let cwd = Path::new("/test");
+        let groups = |r| test_groups([(&a, cwd), (&b, r)].into_iter(), 3 * GIB).count();
+        assert_eq!(groups(cwd), 1);
+        assert_eq!(groups(Path::new("/other")), 0);
+        b.own = false;
+        assert_eq!(
+            test_groups([(&a, cwd), (&b, cwd)].into_iter(), 3 * GIB).count(),
+            0
+        );
+    }
+    #[test]
     fn real_signals_only_to_our_disposable_child() {
         use std::{
             io::{BufRead, BufReader},
@@ -519,7 +581,12 @@ mod tests {
                 vec![(pid, 0)],
                 &mut log(),
                 || true,
-                |_| std::thread::sleep(Duration::from_millis(100)),
+                |delay| {
+                    if !ignore && delay == Duration::from_secs(5) {
+                        // Reap the child before testing that escalation skips an exited PID.
+                        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
+                    }
+                },
                 read,
                 send,
             )

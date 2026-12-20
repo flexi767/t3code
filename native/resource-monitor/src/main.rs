@@ -287,7 +287,7 @@ mod mac_process_identities {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct Identity {
-        pid: i32,
+        pub(super) pid: i32,
         ppid: i32,
         pgid: i32,
         start_time_micros: i64,
@@ -1429,6 +1429,8 @@ fn run_monitor(
     let mut streaming_enabled = false;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let mut workload_in_flight = false;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let mut memory_started = false;
 
     loop {
         if next_sample_at.is_some_and(|deadline| deadline <= Instant::now()) {
@@ -1672,22 +1674,18 @@ fn run_monitor(
                         #[cfg(any(target_os = "linux", target_os = "macos"))]
                         if sample_workload && !workload_in_flight {
                             let sender = sender.clone();
-                            // A stalled optional scan must leave native pressure and history responsive.
+                            if !memory_started {
+                                memory_started = thread::Builder::new()
+                                    .name("memory-guard".into())
+                                    .spawn(memory_observation::watch)
+                                    .is_ok();
+                            }
                             workload_in_flight = thread::Builder::new()
                                 .name("factory-workload".into())
                                 .spawn(move || {
                                     let mut event = event;
                                     event.factory_workload = factory_workload::sample();
-                                    // Reuse this scan's PIDs. Never delay the CPU response for memory rechecks.
-                                    let observation = memory_observation::prepare(
-                                        event.factory_workload.as_ref(),
-                                    );
                                     let _ = sender.send(Input::FactoryWorkload(Box::new(event)));
-                                    if let Some(observation) = observation
-                                        && let Err(error) = observation.record()
-                                    {
-                                        eprintln!("memory observation: {error}");
-                                    }
                                 })
                                 .is_ok();
                             continue;

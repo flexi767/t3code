@@ -1,10 +1,10 @@
-//! Host history and opt-in per-process memory guard. Runs on the existing workload worker,
-//! after replying to the server. No arguments, paths or environment in history.
+//! Host history and opt-in per-process memory guard. Runs independently of workload requests.
+//! No arguments, paths or environment in history.
 mod guard;
 pub(super) mod placement;
 mod resources;
 mod status;
-use super::factory_workload::Sample;
+
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -30,10 +30,32 @@ pub(super) struct Observation {
     _lock: fs::File,
 }
 
-pub(super) fn prepare(sample: Option<&Sample>) -> Option<Observation> {
+pub(super) fn watch() {
+    let mut history_due = std::time::Instant::now();
+    loop {
+        let start = std::time::Instant::now();
+        let mut seconds = 5;
+        if let Some(obs) = prepare() {
+            match obs.collect(None, start >= history_due) {
+                Ok(fast) => {
+                    if fast {
+                        seconds = 2;
+                    }
+                    if start >= history_due || fast {
+                        history_due = start + Duration::from_secs(15);
+                    }
+                }
+                Err(error) => eprintln!("memory observation: {error}"),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(seconds).saturating_sub(start.elapsed()));
+    }
+}
+
+fn prepare() -> Option<Observation> {
     let dir = std::env::home_dir()?.join(".local/state/memory-observe");
     let lock = acquire(&dir).ok()?;
-    observation(dir, lock, sample?.pids().collect())
+    observation(dir, lock, guard_pids().ok()?)
 }
 fn observation(dir: PathBuf, lock: fs::File, pids: Vec<u32>) -> Option<Observation> {
     let settings: Settings =
@@ -41,7 +63,7 @@ fn observation(dir: PathBuf, lock: fs::File, pids: Vec<u32>) -> Option<Observati
     if settings.limits.is_empty() || settings.limits.contains(&0) {
         return None;
     }
-    if pids.is_empty() {
+    if !pids.contains(&std::process::id()) {
         return None;
     }
     Some(Observation {
@@ -117,15 +139,22 @@ pub(super) fn serve() -> io::Result<()> {
         })?;
     let mut cpu = System::new();
     cpu.refresh_cpu_usage();
+    let mut history_due = std::time::Instant::now();
     loop {
         let start = std::time::Instant::now();
         let obs = observation(dir.clone(), lock.try_clone()?, guard_pids()?)
             .ok_or(io::ErrorKind::InvalidData)?;
         cpu.refresh_cpu_usage();
-        let fast = obs.collect(Some(cpu.global_cpu_usage().round() as u64))?;
+        let fast = obs.collect(
+            Some(cpu.global_cpu_usage().round() as u64),
+            start >= history_due,
+        )?;
+        if start >= history_due || fast {
+            history_due = start + Duration::from_secs(15);
+        }
         beat.send(()).map_err(|_| io::ErrorKind::BrokenPipe)?;
         std::thread::sleep(
-            Duration::from_secs(if fast { 2 } else { 15 }).saturating_sub(start.elapsed()),
+            Duration::from_secs(if fast { 2 } else { 5 }).saturating_sub(start.elapsed()),
         );
     }
 }
@@ -337,10 +366,7 @@ fn day_file(time: u64) -> io::Result<String> {
 }
 
 impl Observation {
-    pub(super) fn record(self) -> io::Result<()> {
-        self.collect(None).map(|_| ())
-    }
-    fn collect(self, cpu: Option<u64>) -> io::Result<bool> {
+    fn collect(self, cpu: Option<u64>, history_due: bool) -> io::Result<bool> {
         let time = super::unix_time_ms() / 1000;
         let mut rows: HashMap<_, _> = self
             .pids
@@ -366,7 +392,7 @@ impl Observation {
             .filter(|(pid, r)| {
                 r.own
                     && (r.kib >= GIB / 4
-                        || r.name == "bun"
+                        || matches!(r.name.as_str(), "bun" | "bun test")
                         || totals.get(pid).is_some_and(|&v| v >= GIB / 2))
             })
             .map(|(&pid, _)| Pid::from_u32(pid))
@@ -445,6 +471,9 @@ impl Observation {
         rows.retain(|_, r| r.kib >= GIB / 4 || r.name == "bun test");
         state.finish(&rows);
         state.save(&self.dir)?;
+        if !history_due && !state.fast {
+            return Ok(false);
+        }
         let mut json = serde_json::to_vec(&serde_json::json!({
             "time":time, "host":self.settings.host, "source":"t3-rust",
             "limits":self.settings.limits, "enforcing":policy.is_some(), "swap_mib":swap, "pressure":level,
@@ -546,7 +575,8 @@ mod tests {
             pids: vec![pid],
             _lock: fs::File::open(&dir).unwrap(),
         };
-        obs.record().unwrap();
+        assert!(guard_pids().unwrap().contains(&pid));
+        obs.collect(None, true).unwrap();
         let file = dir.join(day_file(super::super::unix_time_ms() / 1000).unwrap());
         fs::remove_file(dir.join("guard-status.json")).unwrap();
         let value: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();

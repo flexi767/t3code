@@ -231,8 +231,11 @@ T3 backups, Caria web builds and the RawRust engine cache.
 
 ## Per-process memory guard
 
-On macOS and Linux hosts with Factory host reporting, the Rust workload sampler
-reads `~/.local/state/memory-observe/observe.json` every 15 seconds. Install a
+On macOS and Linux hosts with Factory host reporting, the first workload
+request starts an independent Rust worker. It reads
+`~/.local/state/memory-observe/observe.json` every five seconds. The worker uses
+the OS process list directly, even when the workload feed stalls or exceeds its
+counter limit. Normal history stays at roughly 15 seconds per row. Install a
 private file (0600) and directory (0700). An example for M5 follows.
 
 ```json
@@ -257,7 +260,7 @@ private file (0600) and directory (0700). An example for M5 follows.
 Set `guard.enabled` to false or remove the guard object to return to observation
 using the candidate thresholds in `limits`. Replace the file atomically. A changed
 policy cancels pending signals on the next check. Removing the file stops new
-samples. Restart T3 after first enabling history to select the 15-second cadence.
+samples. The worker picks up a new file without a restart.
 
 Only same-user processes qualify. The monitor skips its ancestors, session and
 access services, and T3 itself. Each exception raises the single-process cap
@@ -300,11 +303,18 @@ All temporary grants expire within 24 hours. An expired record cannot raise a
 limit and is removed on the next policy edit.
 
 A warning or observed growth of at least 128 MiB/s accelerates the next scan to
-two seconds. A new process may still take 15 seconds to be noticed. The
+two seconds. A new process normally takes at most five seconds to be noticed. The
 three-second confirmation and five-second TERM grace period take precedence.
 Host critical pressure or less than 1/12 of RAM available holds new Factory
 issue launches on that machine. Resume at 1/8 available with critical pressure
 clear. A stale snapshot cannot lock out dispatch indefinitely.
+
+Two or more same-user `bun test` processes in the same working directory
+also hold new Factory launches when their combined usage reaches the warning
+threshold. The guard reports the group size and usage. Different directories
+are counted separately. This hold clears when the group falls below the
+threshold and host pressure has cleared. Only individual process limits can
+trigger TERM or KILL.
 
 Two successful TERM requests against distinct identities from one Factory
 issue in 15 minutes hold new launches for that project and issue on this host
