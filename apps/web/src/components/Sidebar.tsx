@@ -4,7 +4,6 @@ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { useThreadCosts } from "../state/sessionUsage";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
   endThreadContextDrag,
@@ -169,7 +168,7 @@ import {
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
   useProjects,
-  useServerConfigs,
+  useServerConfigEnvironmentIds,
   useQuietThreadShells,
   useQuietThreadProjection,
   readEnvironmentThreadGroupsEnabled,
@@ -449,7 +448,7 @@ interface SidebarThreadPartitionInput {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   /** Tasks linked environments run for a listed thread; they show under it. */
   readonly delegatedUnderParent: ReadonlySet<string>;
-  readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
+  readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly workingShelfEnabled: boolean;
@@ -540,7 +539,7 @@ function routeThreadOnly(
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
-  readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
+  readonly serverConfigs: ReadonlySet<EnvironmentId>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
   readonly threads: readonly EnvironmentThreadShell[];
@@ -936,11 +935,11 @@ function isOptimisticDropReleased(input: {
 function useSidebarLookups(excludedEnvironmentIds: ReadonlySet<EnvironmentId>) {
   const projects = useProjects();
   const environments = useEnvironmentIdentities();
-  const allServerConfigs = useServerConfigs();
+  const allServerConfigs = useServerConfigEnvironmentIds();
   const serverConfigs =
     excludedEnvironmentIds.size === 0
       ? allServerConfigs
-      : new Map([...allServerConfigs].filter(([id]) => !excludedEnvironmentIds.has(id)));
+      : new Set([...allServerConfigs].filter((id) => !excludedEnvironmentIds.has(id)));
   const providerEntriesByEnvironment = useAtomValue(sidebarProviderEntriesAtom);
   const projectGroups = useSidebarProjectGroups(excludedEnvironmentIds);
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
@@ -3546,8 +3545,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   : {}),
                 supports: {
                   threadMove:
-                    serverConfigs.get(thread.environmentId)?.environment.capabilities.threadMove ===
-                    true,
+                    appAtomRegistry
+                      .get(environmentPresentations.serverConfigsAtom)
+                      .get(thread.environmentId)?.environment.capabilities.threadMove === true,
                   settlement: configLoaded,
                   snooze: configLoaded,
                   pinning: configLoaded,
