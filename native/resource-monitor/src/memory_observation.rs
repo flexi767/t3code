@@ -1,5 +1,6 @@
-//! Optional, read-only host history. Runs on the existing workload worker,
+//! Host history and opt-in per-process memory guard. Runs on the existing workload worker,
 //! after replying to the server. No arguments, paths or environment in history.
+mod guard;
 use super::factory_workload::Sample;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -13,10 +14,11 @@ use std::{
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 const GIB: u64 = 1 << 20; // KiB
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct Settings {
     host: String,
     limits: Vec<u32>,
+    guard: Option<guard::Policy>,
 }
 pub(super) struct Observation {
     dir: PathBuf,
@@ -263,6 +265,12 @@ impl Observation {
             .into_iter()
             .filter_map(|pid| Some((pid, read(pid)?)))
             .collect();
+        let mut protected = std::collections::HashSet::new();
+        let mut ancestor = std::process::id();
+        while protected.insert(ancestor) {
+            let Some(r) = rows.get(&ancestor) else { break };
+            ancestor = r.ppid;
+        }
         let mut totals: HashMap<u32, u64> = HashMap::new();
         let mut trees = Vec::new();
         let mut roots = HashMap::new();
@@ -313,10 +321,22 @@ impl Observation {
                 .min()
                 .ok_or(io::ErrorKind::InvalidInput)?,
         ) * GIB;
-        recheck(&mut rows, limit, read, std::thread::sleep);
+        let policy = self.settings.guard.as_ref().filter(|p| p.valid());
+        if let Some(policy) = policy {
+            guard::run(
+                &self.dir,
+                &self.settings,
+                policy,
+                &sys,
+                &protected,
+                &mut rows,
+            )?;
+        } else {
+            recheck(&mut rows, limit, read, std::thread::sleep);
+        }
         let mut json = serde_json::to_vec(&serde_json::json!({
             "time":time, "host":self.settings.host, "source":"t3-rust",
-            "limits":self.settings.limits, "swap_mib":swap, "pressure":level,
+            "limits":self.settings.limits, "enforcing":policy.is_some(), "swap_mib":swap, "pressure":level,
             "processes":rows.values().collect::<Vec<_>>(), "trees":trees,
         }))?;
         json.push(b'\n');
@@ -410,6 +430,7 @@ mod tests {
             settings: Settings {
                 host: "fixture".into(),
                 limits: vec![16],
+                guard: None,
             },
             pids: vec![pid],
             _lock: fs::File::open(&dir).unwrap(),

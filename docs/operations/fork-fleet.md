@@ -203,3 +203,48 @@ or 20 GiB free. At 06:15 UTC R reads those files over SSH and publishes numeric
 `last_over_time(t3_storage_cache_growth_bytes[36h])` for current values.
 Growth starts with the second sample and measures the change since the preceding
 report. Check `t3_storage_stale` for missing or expired reports.
+
+## Per-process memory guard
+
+On macOS and Linux hosts with Factory host reporting, the Rust workload sampler
+reads `~/.local/state/memory-observe/observe.json` every 15 seconds. Install a
+private file (0600) and directory (0700). An example for M5 follows.
+
+```json
+{
+  "host": "m5",
+  "limits": [20, 28],
+  "guard": {
+    "enabled": true,
+    "warn_gib": 20,
+    "hard_gib": 28,
+    "exceptions": [
+      {
+        "names": ["Python", "python3"],
+        "roots": ["/Users/v/dev/rawrust", "/Users/v/.t3/worktrees/rawrust"],
+        "hard_gib": 32
+      }
+    ]
+  }
+}
+```
+
+Set `guard.enabled` to false or remove the guard object to return to observation
+using the candidate thresholds in `limits`. Replace the file atomically. A changed
+policy cancels pending signals on the next check. Removing the file stops new
+samples. Restart T3 after first enabling history to select the 15-second cadence.
+
+Only same-user processes qualify. The monitor skips its ancestors, session and
+access services, and T3 itself. Each exception raises the single-process cap
+for exact process names under any listed absolute working directory, including
+subdirectories. If the working directory is unavailable, the highest matching
+name cap applies. Overlapping exceptions use the highest cap. Tree totals and
+project guesses never trigger signals.
+
+Warnings and actions go to the private append-only `guard.log` and monitor
+stderr. A process above its hard limit must still exceed it after three seconds
+to receive TERM, then five more seconds to receive KILL. Identity and usage are
+checked again before each signal. A successful signal records delivery, not
+proof of exit. Linux uses pidfds. macOS checks the process birth token immediately
+before signaling by PID. Sampling can miss short spikes and pauses while T3 is
+offline. Inspect the latest dated history row for `enforcing: true`.
