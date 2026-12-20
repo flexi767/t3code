@@ -89,6 +89,7 @@ pub fn release_hold(path: &Path, owner: &str) -> Result<()> {
 #[derive(Debug, PartialEq)]
 pub enum Probe {
     Active(u64),
+    Blocked(String),
     HoldLost,
 }
 
@@ -109,7 +110,7 @@ pub fn probe_at(hold: &Path, db: &Path, owner: &str, now: u64) -> Result<Probe> 
             ],
         )?;
     }
-    Ok(Probe::Active(executing_turns_at(db)?))
+    executing_turns_at(db)
 }
 
 pub trait DrainHost {
@@ -196,12 +197,16 @@ impl DrainHost for RemoteHost {
 pub fn format_probe(probe: &Probe) -> String {
     match probe {
         Probe::Active(count) => count.to_string(),
+        Probe::Blocked(detail) => format!("blocked {detail}"),
         Probe::HoldLost => "hold-lost".into(),
     }
 }
 fn parse_probe(text: &str) -> Result<Probe> {
     if text == "hold-lost" {
         return Ok(Probe::HoldLost);
+    }
+    if let Some(detail) = text.strip_prefix("blocked ") {
+        return Ok(Probe::Blocked(detail.into()));
     }
     Ok(Probe::Active(text.parse()?))
 }
@@ -228,9 +233,8 @@ pub enum DrainEnd {
 }
 
 /// Pauses new turns on every host at once, then waits for the turns already running to finish.
-/// Work an admitted turn depends on still starts, and a run waiting on a person does not hold the
-/// switch. Without a timeout it waits as long as turns run. Every path that does not activate
-/// restores admission; a probe that cannot prove a host idle counts as busy.
+/// Work an admitted turn depends on still starts. Live reply requests abort even an unlimited
+/// drain. Every exit restores admission. An unreadable host counts as busy.
 pub fn drain_and_activate(
     hosts: &[&dyn DrainHost],
     owner: &str,
@@ -281,6 +285,14 @@ pub fn drain_and_activate(
             match host.probe(owner) {
                 Ok(Probe::Active(0)) => {}
                 Ok(Probe::Active(count)) => waiting.push(format!("{}: {count}", host.name())),
+                Ok(Probe::Blocked(detail)) => {
+                    release_all();
+                    return Err(format!(
+                        "Resolve the pending request before retrying the rollout: {} {detail}",
+                        host.name()
+                    )
+                    .into());
+                }
                 Ok(Probe::HoldLost) => lost = Some(host.name().to_string()),
                 Err(error) => waiting.push(format!("{}: {error}", host.name())),
             }
@@ -321,7 +333,7 @@ mod tests {
         sync::mpsc,
     };
 
-    const RUNS: &str = "CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_runs(run_id TEXT, thread_id TEXT, status TEXT, payload_json TEXT);";
+    const RUNS: &str = "CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id TEXT, kind TEXT, status TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT, run_id TEXT, type TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_runs(run_id TEXT, thread_id TEXT, status TEXT, payload_json TEXT);";
 
     struct FakeHost {
         name: &'static str,
@@ -372,6 +384,7 @@ mod tests {
                 probes.remove(0)
             } else {
                 match &probes[0] {
+                    Ok(Probe::Blocked(detail)) => Ok(Probe::Blocked(detail.clone())),
                     Ok(Probe::Active(count)) => Ok(Probe::Active(*count)),
                     Ok(Probe::HoldLost) => Ok(Probe::HoldLost),
                     Err(error) => Err(error.to_string().into()),
@@ -418,6 +431,25 @@ mod tests {
             ["hold", "probe", "hold", "probe", "hold", "probe", "release"],
             "new turns are paused from the first poll and the hold is renewed while waiting"
         );
+    }
+    #[test]
+    fn live_request_during_unlimited_drain_releases_every_hold() {
+        let blocker = Probe::Blocked("abc [user_input] Confirm changes".into());
+        let r = fake(
+            "r",
+            vec![Ok(Probe::Active(1)), parse_probe(&format_probe(&blocker))],
+        );
+        let m5 = fake("m5", vec![Ok(Probe::Active(1)), Ok(Probe::Active(1))]);
+        let (end, activations) = run_drain(&[&m5, &r], None);
+        assert!(
+            end.unwrap_err()
+                .to_string()
+                .contains("r abc [user_input] Confirm changes")
+        );
+        assert_eq!(activations, 0);
+        for host in [&r, &m5] {
+            assert_eq!(host.log.borrow().last().unwrap(), "release");
+        }
     }
     #[test]
     fn without_a_timeout_it_waits_as_long_as_turns_run() {
@@ -622,7 +654,7 @@ mod tests {
             assert!(hold.exists(), "turns stay held through activation");
             assert_eq!(
                 executing_turns_at(&db)?,
-                0,
+                Probe::Active(0),
                 "a run waiting on a person does not block"
             );
             activated.set(activated.get() + 1);

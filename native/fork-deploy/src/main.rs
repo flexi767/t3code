@@ -257,6 +257,14 @@ fn active_runs(db: &Path) -> Result<Vec<Value>> {
     }
     let open = sqlite_read_args(db);
     let query = "SELECT r.run_id AS runId, r.thread_id AS threadId, t.title AS title, r.status AS status, \
+         CASE WHEN r.status = 'running' THEN CASE \
+           WHEN EXISTS (SELECT 1 FROM orchestration_v2_projection_runtime_requests AS req \
+             WHERE req.thread_id = r.thread_id AND req.status = 'pending' AND req.kind = 'user_input' \
+             AND json_extract(req.payload_json, '$.responseCapability.type') = 'live') THEN 'user_input' \
+           WHEN EXISTS (SELECT 1 FROM orchestration_v2_projection_turn_items AS ti \
+             WHERE ti.thread_id = r.thread_id AND ti.run_id = r.run_id AND ti.type = 'secret_request' \
+             AND json_extract(ti.payload_json, '$.secretStatus') = 'pending') THEN 'secret_request' \
+         END END AS blockingRequest, \
          json_extract(r.payload_json, '$.startedAt') AS startedAt, \
          json_extract(r.payload_json, '$.requestedAt') AS requestedAt, \
          json_extract(t.payload_json, '$.lineage.parentThreadId') AS parentThreadId \
@@ -281,6 +289,9 @@ fn active_runs(db: &Path) -> Result<Vec<Value>> {
     Ok(runs
         .into_iter()
         .filter(|run| {
+            if run["blockingRequest"].is_string() {
+                return true;
+            }
             let is_held = [&run["threadId"], &run["parentThreadId"]].iter().any(|id| {
                 id.as_str()
                     .is_some_and(|id| held.iter().any(|thread| thread == id))
@@ -440,12 +451,14 @@ fn held_threads(db: &Path) -> Vec<String> {
 fn active_turns_at(db: &Path) -> Result<u64> {
     Ok(active_runs(db)?.len() as u64)
 }
-/// What a drain waits for: a run waiting on a person can wait for days, so it does not count.
-fn executing_turns_at(db: &Path) -> Result<u64> {
-    Ok(active_runs(db)?
-        .iter()
-        .filter(|run| run["status"] != "waiting")
-        .count() as u64)
+fn executing_turns_at(db: &Path) -> Result<drain::Probe> {
+    let runs = active_runs(db)?;
+    if let Some(run) = runs.iter().find(|run| run["blockingRequest"].is_string()) {
+        return Ok(drain::Probe::Blocked(describe_run(run)));
+    }
+    Ok(drain::Probe::Active(
+        runs.iter().filter(|run| run["status"] != "waiting").count() as u64,
+    ))
 }
 fn runtime_ready(ver: &str) -> Result<()> {
     if fs::read_to_string(runtime(ver)?.join(".install-complete"))?.trim() != ver {
@@ -1028,7 +1041,9 @@ fn verify_guard() -> Result<()> {
             }
         }
         if Instant::now() >= deadline {
-            return Err("Memory guard missing, stale, disabled or limits differ from policy".into());
+            return Err(
+                "Memory guard missing, stale, disabled or limits differ from policy".into(),
+            );
         }
         thread::sleep(Duration::from_secs(2));
     }
@@ -1077,6 +1092,9 @@ fn checked_hold(owner: Option<&String>) -> Result<bool> {
         drain::Probe::Active(count) => {
             Err(format!("{count} running turns; retry activation after they finish").into())
         }
+        drain::Probe::Blocked(detail) => {
+            Err(format!("Resolve the pending request before activation: {detail}").into())
+        }
         drain::Probe::HoldLost => Err("The coordinator no longer holds new turns".into()),
     }
 }
@@ -1119,15 +1137,24 @@ fn ssh_input(transport: &str, host: &str, command: &str, input: Option<&[u8]>) -
     Ok(String::from_utf8(result.stdout)?.trim().to_string())
 }
 
+fn describe_run(run: &Value) -> String {
+    format!(
+        "{} [{}] {}",
+        run["threadId"].as_str().unwrap_or("?"),
+        run["blockingRequest"]
+            .as_str()
+            .or_else(|| run["status"].as_str())
+            .unwrap_or("?"),
+        run["title"].as_str().unwrap_or("")
+    )
+}
 fn describe_runs(runs: &[Value]) -> String {
     runs.iter()
         .map(|run| {
             format!(
-                "  {} {} [{}] {}",
+                "  {} {}",
                 run["host"].as_str().unwrap_or("?"),
-                run["threadId"].as_str().unwrap_or("?"),
-                run["status"].as_str().unwrap_or("?"),
-                run["title"].as_str().unwrap_or(""),
+                describe_run(run)
             )
         })
         .collect::<Vec<_>>()
@@ -2061,6 +2088,46 @@ mod tests {
         .unwrap();
         idle_at(&db).unwrap();
 
+        run(
+            "sqlite3",
+            &[
+                s(&db),
+                r#"INSERT INTO orchestration_v2_projection_runtime_requests VALUES
+            ('t1','user_input','pending','{"responseCapability":{"type":"message"}}'),
+            ('t1','user_input','resolved','{"responseCapability":{"type":"live"}}');
+            INSERT INTO orchestration_v2_projection_turn_items VALUES
+            ('t1','old','secret_request','{"secretStatus":"pending"}'),
+            ('t1','r1','secret_request','{"secretStatus":"resolved"}');"#,
+            ],
+        )
+        .unwrap();
+        idle_at(&db).unwrap();
+        run(
+            "sqlite3",
+            &[
+                s(&db),
+                "UPDATE orchestration_v2_projection_runtime_requests SET status='pending';",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            active_runs(&db).unwrap()[0]["blockingRequest"],
+            "user_input"
+        );
+        run("sqlite3", &[s(&db), "DELETE FROM orchestration_v2_projection_runtime_requests; UPDATE orchestration_v2_projection_turn_items SET run_id='r1';"]).unwrap();
+        assert_eq!(
+            executing_turns_at(&db).unwrap(),
+            drain::Probe::Blocked("t1 [secret_request] Antigravity".into())
+        );
+        run(
+            "sqlite3",
+            &[
+                s(&db),
+                "DELETE FROM orchestration_v2_projection_turn_items;",
+            ],
+        )
+        .unwrap();
+
         // Pending blocking runtime request prevents continuation -> counts as busy.
         run(
             "sqlite3",
@@ -2124,7 +2191,7 @@ mod tests {
     }
     fn run_database(dir: &Path) -> PathBuf {
         let db = dir.join("statev2.sqlite");
-        run("sqlite3", &[s(&db), "CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_runs(run_id TEXT, thread_id TEXT, status TEXT, payload_json TEXT); INSERT INTO orchestration_v2_projection_threads VALUES ('t', 'Title', NULL, NULL, '{}'), ('old', 'Archived', 'then', NULL, '{}'); INSERT INTO orchestration_v2_projection_runs VALUES ('run-1', 't', 'completed', '{}');"]).unwrap();
+        run("sqlite3", &[s(&db), "CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id TEXT, kind TEXT, status TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_turn_items(thread_id TEXT, run_id TEXT, type TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_threads(thread_id TEXT, title TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT); CREATE TABLE orchestration_v2_projection_runs(run_id TEXT, thread_id TEXT, status TEXT, payload_json TEXT); INSERT INTO orchestration_v2_projection_threads VALUES ('t', 'Title', NULL, NULL, '{}'), ('old', 'Archived', 'then', NULL, '{}'); INSERT INTO orchestration_v2_projection_runs VALUES ('run-1', 't', 'completed', '{}');"]).unwrap();
         db
     }
     fn set_run(db: &Path, thread: &str, status: &str, payload: &str) {

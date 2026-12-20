@@ -804,7 +804,7 @@ fn factory_issue(action: FactoryAction) -> Result<Option<u64>> {
 fn reject_waiting_turns(runs: &[Value]) -> Result<()> {
     let waiting: Vec<_> = runs
         .iter()
-        .filter(|run| run["status"] == "waiting")
+        .filter(|run| run["status"] == "waiting" || run["blockingRequest"].is_string())
         .cloned()
         .collect();
     if waiting.is_empty() {
@@ -861,10 +861,25 @@ pub fn coordinate(operation: &str, ver: &str, activation: Activation) -> Result<
         );
         return Ok(());
     }
+    let all_current = hosts
+        .iter()
+        .map(|host| host.current(ver, source))
+        .collect::<Result<Vec<_>>>()?
+        .into_iter()
+        .all(|active| active);
+    if !all_current {
+        reject_waiting_turns(&turns(&hosts, ver)?)?;
+    }
     let rollout = with_factory_pause(
         &archive_root()?.join(".factory-pause"),
         factory_issue,
-        |switching| activate_fleet(&release, &hosts, &runner, ver, activation, switching),
+        |switching| {
+            if all_current {
+                verify_fleet(&hosts, &runner, ver, source)?;
+                return write_receipt(&release, &hosts, ver, false);
+            }
+            activate_fleet(&release, &hosts, &runner, ver, activation, switching)
+        },
     );
     after_success(rollout, || prune_fleet(&hosts, ver))?;
     println!("Fleet complete: {ver}");
@@ -927,17 +942,6 @@ fn activate_fleet(
         drain_hosts.push(&local);
     }
 
-    let all_current = hosts
-        .iter()
-        .map(|host| host.current(ver, source))
-        .collect::<Result<Vec<_>>>()?
-        .into_iter()
-        .all(|active| active);
-    if all_current {
-        verify_fleet(hosts, runner, ver, source)?;
-        return write_receipt(release, hosts, ver, false);
-    }
-    reject_waiting_turns(&turns(hosts, ver)?)?;
     if !activation.drains() {
         for host in hosts {
             let check = if host.desktop() {
@@ -1156,10 +1160,14 @@ mod tests {
         let running = json!({"status":"running", "host":"m3", "threadId":"turn-1"});
         let waiting = json!({"status":"waiting", "host":"m5", "threadId":"turn-2", "title":"Need a decision"});
         assert!(reject_waiting_turns(std::slice::from_ref(&running)).is_ok());
-        let error = reject_waiting_turns(&[running, waiting])
+        let question = json!({"status":"running","blockingRequest":"user_input","host":"r","threadId":"turn-3","title":"Choose region"});
+        let secret = json!({"status":"running","blockingRequest":"secret_request","host":"s","threadId":"turn-4","title":"Connect"});
+        let error = reject_waiting_turns(&[running, waiting, question, secret])
             .unwrap_err()
             .to_string();
         assert!(error.contains("m5 turn-2 [waiting] Need a decision"));
+        assert!(error.contains("r turn-3 [user_input] Choose region"));
+        assert!(error.contains("s turn-4 [secret_request] Connect"));
         assert!(!error.contains("turn-1"));
     }
 
