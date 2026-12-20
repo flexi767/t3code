@@ -992,6 +992,61 @@ fn version_is_live(ver: &str) -> Result<bool> {
         .is_ok_and(|version| version == format!("t3 v{ver}")))
 }
 
+fn guard_healthy(config: &Value, status: &Value, now: u64) -> bool {
+    let Some(t) = status["time"].as_u64() else {
+        return false;
+    };
+    let policy = &config["guard"];
+    t <= now
+        && now - t <= 45
+        && policy["enabled"] == true
+        && status["enforcing"] == true
+        && policy["warn_gib"].as_u64().is_some()
+        && policy["hard_gib"].as_u64().is_some()
+        && status["warnGib"] == policy["warn_gib"]
+        && status["hardGib"] == policy["hard_gib"]
+        && status["monitorPid"].as_u64().is_some_and(|p| p > 1)
+}
+fn verify_guard() -> Result<()> {
+    let dir = home()?.join(".local/state/memory-observe");
+    let config: Value = serde_json::from_slice(&fs::read(dir.join("observe.json"))?)?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        if let Some(status) = fs::read(dir.join("guard-status.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        {
+            if guard_healthy(&config, &status, now_ms() / 1000)
+                && Command::new("kill")
+                    .args(["-0", &status["monitorPid"].to_string()])
+                    .output()?
+                    .status
+                    .success()
+            {
+                println!("Memory guard enforcing");
+                return Ok(());
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err("Memory guard missing, stale, disabled or limits differ from policy".into());
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+}
+#[cfg(test)]
+#[test]
+fn guard_requires_fresh_enforcement_with_expected_limits() {
+    let config = json!({"guard":{"enabled":true,"warn_gib":20,"hard_gib":28}});
+    let mut row = json!({"time":100,"enforcing":true,"monitorPid":122,"warnGib":20,"hardGib":28});
+    assert!(guard_healthy(&config, &row, 140));
+    assert!(!guard_healthy(&config, &row, 146));
+    row["hardGib"] = json!(30);
+    assert!(!guard_healthy(&config, &row, 140));
+    row["hardGib"] = json!(28);
+    row["enforcing"] = json!(false);
+    assert!(!guard_healthy(&config, &row, 140));
+}
+
 fn verify(ver: &str) -> Result<()> {
     if output(s(&home()?.join(".local/bin/t3")), &["--version"])? != format!("t3 v{ver}") {
         return Err("Launcher version mismatch".into());
@@ -1685,6 +1740,7 @@ fn main() {
             "host-stage-desktop" => {
                 distributor::stage_desktop(get("version")?, Path::new(get("archive")?))
             }
+            "host-guard" => verify_guard(),
             "host-current" => {
                 let ver = get("version")?;
                 if (flags.contains_key("desktop") && !desktop_is_installed(ver))

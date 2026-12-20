@@ -37,6 +37,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as Config from "../config.ts";
+import { readGuard } from "./MemoryGuard.ts";
 import { macAgentUsage } from "./Model.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 import { readWindowsFixedDrivesNative, type WindowsFixedDrive } from "./windowsFixedDrives.ts";
@@ -1212,8 +1213,11 @@ const make = Effect.fn("makeHostResources")(function* () {
     const { disk, root, volumes } = yield* diskSpace(kernel !== null);
     const disks = yield* sampleDisks(volumes);
     const [loadOne, loadFive, loadFifteen] = platform === "win32" ? [] : probes.loadavg();
+    const memoryGuard =
+      platform === "linux" || platform === "darwin" ? yield* readGuard : undefined;
     return {
       resources: {
+        ...(memoryGuard ? { memoryGuard } : {}),
         sampledAt: yield* Clock.currentTimeMillis,
         cpuUtilization,
         ...(loadOne !== undefined && loadFive !== undefined && loadFifteen !== undefined

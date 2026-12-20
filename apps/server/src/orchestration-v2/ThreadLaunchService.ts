@@ -74,6 +74,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+import { factoryHold } from "../resourceTelemetry/MemoryGuard.ts";
 import * as TurnAdmission from "./TurnAdmission.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
@@ -1705,6 +1706,15 @@ const make = Effect.gen(function* () {
       const initialBranch = yield* Effect.interruptible(
         launchBranch(workspaceStrategy, project.workspaceRoot),
       );
+      if (Option.isNone(launchReceipt) && input.commandId.startsWith("cai-")) {
+        const reason = yield* factoryHold(
+          fileSystem,
+          input.commandId,
+          initialBranch,
+          project.workspaceRoot.split("/").at(-1) ?? "",
+        );
+        if (reason) return yield* mapError(input, "provision-worktree", candidateThreadId)(reason);
+      }
       const initialWorktreePath =
         workspaceStrategy.type === "existing_worktree" ? workspaceStrategy.worktreePath : null;
       const initialMessage =

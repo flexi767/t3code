@@ -221,6 +221,7 @@ import {
   runtimeModeCeilingRefusal,
   threadsStartingWork,
 } from "./DispatchModeLimit.ts";
+import { factoryHold } from "../resourceTelemetry/MemoryGuard.ts";
 import * as TurnAdmission from "./TurnAdmission.ts";
 import {
   applyToProjection,
@@ -18854,6 +18855,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
+        if (
+          command.commandId.startsWith("cai-") &&
+          command.dispatchMode.type === "start_immediately" &&
+          !command.senderThreadId &&
+          !command.restartContinuationOfRunId
+        ) {
+          const reason = yield* factoryHold(
+            fileSystem,
+            command.commandId,
+            thread.branch,
+            thread.worktreePath?.split("/").at(-2) ?? "",
+          );
+          if (reason)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause: reason,
+            });
+        }
         const guestSend =
           command.guestMessageId === undefined
             ? undefined

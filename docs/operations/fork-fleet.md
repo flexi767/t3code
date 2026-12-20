@@ -273,3 +273,43 @@ checked again before each signal. A successful signal records delivery, not
 proof of exit. Linux uses pidfds. macOS checks the process birth token immediately
 before signaling by PID. Sampling can miss short spikes and pauses while T3 is
 offline. Inspect the latest dated history row for `enforcing: true`.
+
+### Adaptive sampling and temporary exceptions
+
+In **Host stats**, expand **Memory guard** for each machine. The panel shows
+local hourly process peaks from up to 24 clock hours, the last 20 events,
+active limits, temporary grants and retry holds. Warnings for the same task and
+process name are grouped for five minutes in the panel. The private log retains
+each event. Timestamps on the panel use the viewer's time zone.
+
+Run `~/.local/bin/t3-memory-exception` on the target machine to list active grants.
+The source is `scripts/memory-exception`. These commands edit private policy data
+only. The running monitor applies them on its next sample.
+
+```sh
+t3-memory-exception --pid 12345 --gib 36 --minutes 30
+t3-memory-exception --project "$HOME/dev/rawrust" --gib 36 --minutes 60
+t3-memory-exception --remove --pid 12345
+t3-memory-exception --remove --project "$HOME/dev/rawrust"
+```
+
+A PID grant needs a recent recorded identity (normally at least 256 MiB).
+It expires with that process identity. Project grants match working directories
+by path component, including descendants. The highest applicable limit wins.
+All temporary grants expire within 24 hours. An expired record cannot raise a
+limit and is removed on the next policy edit.
+
+A warning or observed growth of at least 128 MiB/s accelerates the next scan to
+two seconds. A new process may still take 15 seconds to be noticed. The
+three-second confirmation and five-second TERM grace period take precedence.
+Host critical pressure or less than 1/12 of RAM available holds new Factory
+issue launches on that machine. Resume at 1/8 available with critical pressure
+clear. A stale snapshot cannot lock out dispatch indefinitely.
+
+Two successful TERM requests against distinct identities from one Factory
+issue in 15 minutes hold new launches for that project and issue on this host
+for 30 minutes. Manual turns and already running jobs continue. Unattributed
+processes do not create issue holds. Diagnostics include the last sample,
+ancestry, worker group and recognized worktree issue, without command arguments.
+Fleet verification requires an active monitor and fresh enforcement at the
+configured thresholds on each managed machine before declaring success.

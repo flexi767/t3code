@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Manage temporary limits for T3's existing memory monitor. No resident process."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--pid", type=int, help="PID with a fresh monitor sample")
+    target.add_argument("--project", type=Path, help="working directory and descendants")
+    parser.add_argument("--gib", type=int, help="temporary hard cap in GiB")
+    parser.add_argument("--minutes", type=int, help="lifetime from 1 to 1440 minutes")
+    parser.add_argument("--remove", action="store_true", help="revoke the selected exception")
+    args = parser.parse_args()
+    state = Path.home() / ".local/state/memory-observe"
+    os.umask(0o077)
+    with (state / "temporary.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = int(time.time())
+        path = state / "temporary.json"
+        entries = json.loads(path.read_text()) if path.exists() else []
+        entries = [e for e in entries if e["expires"] > now]
+        if args.pid is None and args.project is None:
+            if args.remove or args.gib is not None or args.minutes is not None:
+                parser.error("select --pid or --project")
+            print(json.dumps(entries, indent=2))
+            return
+        if args.pid is not None:
+            if args.pid <= 1:
+                parser.error("invalid PID")
+            prefix = str(args.pid) + "-"
+            entries = [e for e in entries if not e.get("id","").startswith(prefix)]
+            if not args.remove:
+                status = json.loads((state / "guard-status.json").read_text())
+                identities = [i for i in status["previous"] if i.startswith(prefix)]
+                if len(identities) != 1 or not 0 <= now-status["time"] <= 45:
+                    parser.error("no fresh identity for this PID; select the project or wait for a sample")
+                grant = {"id":identities[0]}
+        else:
+            root = args.project.expanduser().resolve()
+            if root.parent == root or (not args.remove and not root.is_dir()):
+                parser.error("select a project directory below the filesystem root")
+            entries = [e for e in entries if e.get("root") != str(root)]
+            grant = {"root":str(root)}
+        if not args.remove:
+            base = json.loads((state / "observe.json").read_text())["guard"]["hard_gib"]
+            if not args.minutes or not 1 <= args.minutes <= 1440 or not args.gib or not base < args.gib <= 4096:
+                parser.error(f"use --minutes 1..1440 and --gib above {base} and at most 4096")
+            entries.append(dict(grant, hard_gib=args.gib, expires=now+60*args.minutes))
+        with tempfile.NamedTemporaryFile(dir=state,mode="w",delete=False) as out:
+            json.dump(entries,out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(out.name,path)
+        print(json.dumps(entries,indent=2))
+
+if __name__ == "__main__":
+    main()

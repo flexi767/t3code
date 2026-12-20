@@ -646,7 +646,13 @@ fn verify_fleet(hosts: &[Host], runner: &[u8], ver: &str, source: &str) -> Resul
         if !host.desktop() {
             host.verify_runner(runner, ver)?;
         }
-        println!("{}: verified {ver}", host.name);
+        let status = host
+            .request(ver, &["host-guard"])
+            .map_err(|e| format!("{} guard verification: {e}", host.name))?;
+        if status != "Memory guard enforcing" {
+            return Err(format!("{}: unexpected guard verification result", host.name).into());
+        }
+        println!("{}: verified {ver} and memory guard", host.name);
     }
     Ok(())
 }

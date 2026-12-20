@@ -9,6 +9,7 @@ import {
 import type {
   EnvironmentId,
   FactoryHostActivity,
+  MemoryGuardSnapshot,
   FleetRolloutBlockers,
   FleetRolloutStatus,
 } from "@t3tools/contracts";
@@ -274,6 +275,9 @@ function HostRow({
           </p>
         ) : null}
       </div>
+      {connected && snapshot?.memoryGuard ? (
+        <MemoryGuardPanel environmentId={environmentId} guard={snapshot.memoryGuard} />
+      ) : null}
       {connected && snapshot?.rollout ? (
         <RolloutPhase environmentId={environmentId} rollout={snapshot.rollout} />
       ) : null}
@@ -452,5 +456,98 @@ export function SidebarHostStats({
         </PopoverPopup>
       </Popover>
     </SidebarMenuItem>
+  );
+}
+
+function MemoryGuardPanel({
+  environmentId,
+  guard,
+}: {
+  environmentId: EnvironmentId;
+  guard: MemoryGuardSnapshot;
+}) {
+  const gt = useGT();
+  const now = toServerClock(environmentId, useNowSecond());
+  const stale = now - guard.time * 1000 > 45000;
+  const peak = guard.peaks.reduce((max, p) => (p.kib > max.kib ? p : max), {
+    kib: 0,
+    name: "",
+    hour: 0,
+  });
+  const gib = (kib: number) => (kib / 1048576).toFixed(2);
+  const clock = (unix: number) =>
+    new Date(unix * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return (
+    <details className="text-2xs tabular-nums text-muted-foreground">
+      <summary className="cursor-pointer select-none">
+        <span
+          className={
+            stale || !guard.enforcing || guard.pressureHold ? "text-destructive" : "text-foreground"
+          }
+        >
+          {gt`Memory guard`} ·{" "}
+          {stale
+            ? gt`Stale`
+            : !guard.enforcing
+              ? gt`Observation only`
+              : guard.pressureHold
+                ? gt`Factory paused`
+                : gt`Enforcing`}
+        </span>{" "}
+        · {guard.fast ? 2 : 15}s · {guard.warnGib} / {guard.hardGib} GiB
+      </summary>
+      <div className="mt-1 grid gap-1 border-l pl-2">
+        <p>
+          {gt`Warning / hard limit`} · {guard.warnGib} / {guard.hardGib} GiB
+        </p>
+        {Array.from(new Set(guard.exceptions)).map((item) => (
+          <p key={item} className="break-words">
+            {gt`Exception`} · {item}
+          </p>
+        ))}
+        {Object.entries(guard.cooldowns).map(([task, until]) =>
+          until * 1000 > now ? (
+            <p key={task} className="text-destructive">
+              {task} · {gt`Retry after`} {clock(until)}
+            </p>
+          ) : null,
+        )}
+        {peak.kib > 0 ? (
+          <>
+            <p>
+              {gt`Hourly peaks`} · {peak.name} · {gib(peak.kib)} GiB
+            </p>
+            <div className="flex h-8 items-end gap-px">
+              {guard.peaks.map((p) => (
+                <SharedTooltipTrigger
+                  key={p.hour}
+                  label={clock(p.hour * 3600) + " · " + p.name + " · " + gib(p.kib) + " GiB"}
+                  render={
+                    <div
+                      className="flex-1 rounded-t-sm bg-primary/60"
+                      style={{ height: Math.max(3, (100 * p.kib) / peak.kib) + "%" }}
+                    />
+                  }
+                />
+              ))}
+            </div>
+            <div className="flex justify-between">
+              <span>{clock(guard.peaks[0]!.hour * 3600)}</span>
+              <span>{clock(guard.time)}</span>
+            </div>
+          </>
+        ) : null}
+        <p>
+          {gt`Recent events`} · {guard.events.length}
+        </p>
+        <div className="max-h-36 overflow-y-auto">
+          {guard.events.toReversed().map((e) => (
+            <p key={e.time + "-" + e.identity + "-" + e.action} className="break-words">
+              {clock(e.time)} · {e.action} · {e.name} · {gib(e.kib)} GiB {e.task}
+            </p>
+          ))}
+        </div>
+      </div>
+    </details>
   );
 }

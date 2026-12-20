@@ -18,6 +18,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as HostResources from "./HostResources.ts";
+import { readGuard } from "./MemoryGuard.ts";
 import * as HostWorkloadSocket from "./HostWorkloadSocket.ts";
 import * as NativeTelemetryClient from "./NativeTelemetryClient.ts";
 
@@ -308,16 +309,19 @@ export const layer = Layer.effectDiscard(
       const observeMemory = yield* fs
         .exists(path.join(home, ".local", "state", "memory-observe", "observe.json"))
         .pipe(Effect.orElseSucceed(() => false));
-      yield* Effect.gen(function* () {
+      const sampleWorkload = Effect.gen(function* () {
         const sample = yield* native.readHostResources({ sampleHost: false, sampleWorkload: true });
         if (sample?.factoryWorkload !== undefined) workloadSocket(sample.factoryWorkload);
-      }).pipe(
-        Effect.ignore,
-        Effect.repeat(
-          Schedule.spaced(observeMemory ? "15 seconds" : HostResources.HOST_SAMPLE_INTERVAL),
-        ),
-        Effect.forkScoped,
-      );
+      }).pipe(Effect.ignore);
+      yield* Effect.gen(function* () {
+        yield* sampleWorkload;
+        if (!observeMemory) return yield* Effect.sleep(HostResources.HOST_SAMPLE_INTERVAL);
+        // The native worker publishes status after sending the CPU response.
+        yield* Effect.sleep("2 seconds");
+        const guard = yield* readGuard;
+        if (!guard?.fast || (yield* Clock.currentTimeMillis) - guard.time * 1000 > 45000)
+          yield* Effect.sleep("13 seconds");
+      }).pipe(Effect.forever, Effect.forkScoped);
     }
 
     yield* publishPressure().pipe(

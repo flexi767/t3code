@@ -161,7 +161,33 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+export const MemoryGuardSnapshot = Schema.Struct({
+  time: NonNegativeInt,
+  enforcing: Schema.Boolean,
+  warnGib: NonNegativeInt,
+  hardGib: NonNegativeInt,
+  fast: Schema.Boolean,
+  pressureHold: Schema.Boolean,
+  exceptions: Schema.Array(Schema.String),
+  cooldowns: Schema.Record(Schema.String, NonNegativeInt),
+  peaks: Schema.Array(
+    Schema.Struct({ hour: NonNegativeInt, name: Schema.String, kib: NonNegativeInt }),
+  ),
+  events: Schema.Array(
+    Schema.Struct({
+      time: NonNegativeInt,
+      name: Schema.String,
+      kib: NonNegativeInt,
+      task: Schema.String,
+      identity: Schema.String,
+      action: Schema.String,
+    }),
+  ),
+});
+export type MemoryGuardSnapshot = typeof MemoryGuardSnapshot.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
+  memoryGuard: Schema.optionalKey(MemoryGuardSnapshot),
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
   cpuLoadAverage: Schema.optionalKey(

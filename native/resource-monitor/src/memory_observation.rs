@@ -1,6 +1,7 @@
 //! Host history and opt-in per-process memory guard. Runs on the existing workload worker,
 //! after replying to the server. No arguments, paths or environment in history.
 mod guard;
+mod status;
 use super::factory_workload::Sample;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -290,7 +291,7 @@ impl Observation {
             .map(|(&pid, _)| Pid::from_u32(pid))
             .collect();
         let mut sys = System::new();
-        sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_swap());
+        sys.refresh_memory_specifics(sysinfo::MemoryRefreshKind::nothing().with_swap().with_ram());
         let swap = sys.used_swap() as f64 / 1048576.;
         let level = pressure();
         if !targets.is_empty() {
@@ -312,7 +313,7 @@ impl Observation {
             }
             r.tree = roots.remove(&pid).unwrap_or_default();
         }
-        rows.retain(|_, r| r.kib >= GIB / 4 || r.name == "bun test");
+
         let limit = u64::from(
             *self
                 .settings
@@ -322,6 +323,19 @@ impl Observation {
                 .ok_or(io::ErrorKind::InvalidInput)?,
         ) * GIB;
         let policy = self.settings.guard.as_ref().filter(|p| p.valid());
+        let mut state = status::Status::load(&self.dir);
+        state.enforcing = policy.is_some();
+        state.warn_gib = policy.map_or(self.settings.limits[0], |p| p.warn_gib);
+        state.hard_gib = policy.map_or(0, |p| p.hard_gib);
+        state.exceptions.clear();
+        #[cfg(target_os = "macos")]
+        let (available, critical) = (
+            super::host_resources::available_memory_bytes(),
+            level.is_some_and(|l| l >= 4.0),
+        );
+        #[cfg(target_os = "linux")]
+        let (available, critical) = (Some(sys.available_memory()), false);
+        state.sample(time, available, sys.total_memory(), critical, &rows);
         if let Some(policy) = policy {
             guard::run(
                 &self.dir,
@@ -330,10 +344,14 @@ impl Observation {
                 &sys,
                 &protected,
                 &mut rows,
+                &mut state,
             )?;
         } else {
             recheck(&mut rows, limit, read, std::thread::sleep);
         }
+        rows.retain(|_, r| r.kib >= GIB / 4 || r.name == "bun test");
+        state.finish(&rows);
+        state.save(&self.dir)?;
         let mut json = serde_json::to_vec(&serde_json::json!({
             "time":time, "host":self.settings.host, "source":"t3-rust",
             "limits":self.settings.limits, "enforcing":policy.is_some(), "swap_mib":swap, "pressure":level,
@@ -436,7 +454,8 @@ mod tests {
             _lock: fs::File::open(&dir).unwrap(),
         };
         obs.record().unwrap();
-        let file = fs::read_dir(&dir).unwrap().next().unwrap().unwrap().path();
+        let file = dir.join(day_file(super::super::unix_time_ms() / 1000).unwrap());
+        fs::remove_file(dir.join("guard-status.json")).unwrap();
         let value: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
         assert_eq!(value["source"], "t3-rust");
         assert_eq!(value["limits"][0], 16);

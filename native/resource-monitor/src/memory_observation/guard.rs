@@ -15,8 +15,8 @@ use sysinfo::{Pid, System};
 #[serde(deny_unknown_fields)]
 pub(super) struct Policy {
     enabled: bool,
-    warn_gib: u32,
-    hard_gib: u32,
+    pub(super) warn_gib: u32,
+    pub(super) hard_gib: u32,
     exceptions: Vec<Exception>,
 }
 #[derive(Deserialize, PartialEq)]
@@ -24,7 +24,7 @@ pub(super) struct Policy {
 struct Exception {
     names: Vec<String>,
     roots: Vec<PathBuf>,
-    hard_gib: u32,
+    pub(super) hard_gib: u32,
 }
 impl Policy {
     pub(super) fn valid(&self) -> bool {
@@ -132,6 +132,42 @@ fn matches_target(original: &Row, now: &Row, hard: u64) -> bool {
         && (original.name == now.name || (original.name == "bun test" && now.name == "bun"))
 }
 
+#[derive(Deserialize, PartialEq)]
+struct Grant {
+    id: Option<String>,
+    root: Option<PathBuf>,
+    expires: u64,
+    hard_gib: u32,
+}
+impl Grant {
+    fn active(&self, now: u64, base: u32) -> bool {
+        self.expires > now
+            && self.expires <= now + 86400
+            && self.hard_gib > base
+            && match (&self.id, &self.root) {
+                (Some(id), None) => !id.is_empty(),
+                (None, Some(root)) => root.is_absolute() && root.parent().is_some(),
+                _ => false,
+            }
+    }
+    fn matches(&self, id: &str, cwd: Option<&Path>) -> bool {
+        self.id.as_deref() == Some(id)
+            || self
+                .root
+                .as_ref()
+                .is_some_and(|root| cwd.is_some_and(|p| p.starts_with(root)))
+    }
+}
+fn grants(dir: &Path, now: u64, base: u32) -> Vec<Grant> {
+    fs::read(dir.join("temporary.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<Grant>>(&b).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|g| g.active(now, base))
+        .collect()
+}
+
 pub(super) fn run(
     dir: &Path,
     settings: &Settings,
@@ -139,7 +175,35 @@ pub(super) fn run(
     sys: &System,
     protected: &HashSet<u32>,
     rows: &mut HashMap<u32, Row>,
+    state: &mut super::status::Status,
 ) -> io::Result<()> {
+    let extra = grants(dir, state.time, policy.hard_gib);
+    for e in &policy.exceptions {
+        let labels = e
+            .roots
+            .iter()
+            .filter_map(|p| p.file_name()?.to_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        state.exceptions.push(format!(
+            "{} · {} · {} GiB",
+            e.names.join("/"),
+            labels,
+            e.hard_gib
+        ));
+    }
+    for g in &extra {
+        let target =
+            g.id.clone()
+                .or_else(|| Some(g.root.as_ref()?.file_name()?.to_str()?.to_owned()))
+                .unwrap_or_default();
+        state.exceptions.push(format!(
+            "{} · {} GiB · {} min",
+            target,
+            g.hard_gib,
+            (g.expires - state.time).div_ceil(60)
+        ));
+    }
     let warn = u64::from(policy.warn_gib) * GIB;
     if !rows.values().any(|r| r.kib >= warn && r.own) {
         return Ok(());
@@ -150,17 +214,24 @@ pub(super) fn run(
         .custom_flags(libc::O_NOFOLLOW)
         .mode(0o600)
         .open(dir.join("guard.log"))?;
+    let tasks = super::status::tasks(rows, sys, warn);
     let mut pending = Vec::new();
     for (&pid, r) in rows.iter() {
         if !r.own || r.kib < warn {
             continue;
         }
+        let task = tasks.get(&pid).map(String::as_str).unwrap_or("");
+        state.event("warning", r, task);
         event(&mut log, "warning", r, warn)?;
         if !eligible(pid, r, protected) {
             continue;
         }
         let cwd = sys.process(Pid::from_u32(pid)).and_then(|p| p.cwd());
-        let hard = policy.hard(&r.name, cwd);
+        let hard = extra
+            .iter()
+            .filter(|g| g.matches(&r.id, cwd))
+            .map(|g| u64::from(g.hard_gib) * GIB)
+            .fold(policy.hard(&r.name, cwd), u64::max);
         if hard > u64::from(policy.hard_gib) * GIB {
             event(
                 &mut log,
@@ -174,9 +245,33 @@ pub(super) fn run(
             )?;
         }
         if r.kib > hard {
+            let mut chain = Vec::new();
+            let mut parent = pid;
+            for _ in 0..24 {
+                let Some(a) = rows.get(&parent) else { break };
+                chain.push((&a.id, &a.name, a.kib));
+                parent = a.ppid;
+            }
+            let tree: Vec<_> = rows
+                .values()
+                .filter(|p| p.tree == r.tree)
+                .map(|p| (&p.id, &p.name, p.ppid, p.kib))
+                .collect();
+            let previous = state.previous.get(&r.id);
+            let growth = previous.and_then(|old| {
+                r.kib
+                    .saturating_sub(*old)
+                    .checked_div(state.interval_seconds)
+            });
+            writeln!(
+                log,
+                "{}",
+                serde_json::json!({"action":"diagnostic","time":state.time,"task":task,"project":r.project,"id":r.id,"kib":r.kib,"previous_kib":previous,"growth_kib_per_second":growth,"ancestors":chain,"tree":tree})
+            )?;
             pending.push((pid, hard))
         }
     }
+    state.save(dir)?;
     enforce(
         rows,
         pending,
@@ -187,10 +282,21 @@ pub(super) fn run(
                 .and_then(|b| serde_json::from_slice::<Settings>(&b).ok())
                 .as_ref()
                 == Some(settings)
+                && grants(dir, super::super::unix_time_ms() / 1000, policy.hard_gib) == extra
         },
         std::thread::sleep,
         read,
-        send,
+        |pid, original, hard, sig| {
+            let sent = send(pid, original, hard, sig)?;
+            if sent {
+                state.event(
+                    if sig == libc::SIGTERM { "TERM" } else { "KILL" },
+                    original,
+                    tasks.get(&pid).map(String::as_str).unwrap_or(""),
+                );
+            }
+            Ok(sent)
+        },
     )
 }
 fn enforce(
@@ -277,6 +383,24 @@ mod tests {
             .unwrap();
         fs::remove_file(path).unwrap();
         f
+    }
+    #[test]
+    fn temporary_grants_expire_and_do_not_follow_pid_reuse() {
+        let g = Grant {
+            id: Some("42-23".into()),
+            root: None,
+            expires: 1000,
+            hard_gib: 32,
+        };
+        assert!(g.active(999, 28) && !g.active(1000, 28));
+        assert!(g.matches("42-23", None) && !g.matches("42-24", None));
+        let p = Grant {
+            id: None,
+            root: Some("/dev/rawrust".into()),
+            ..g
+        };
+        assert!(p.matches("", Some(Path::new("/dev/rawrust/sub"))));
+        assert!(!p.matches("", Some(Path::new("/dev/rawrust2"))));
     }
     #[test]
     fn exact_names_and_component_roots_only_raise_limits() {
