@@ -1856,9 +1856,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     setIsKeyboardSearchHighlight(false);
     setSearchHighlightKey(null);
   };
-  const clearThreadSearch = () => {
-    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
+  const dismissThreadSearch = () => {
+    if (isSearchingThreads) useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     changeThreadSearch("");
+    setSearchFocused(false);
+    threadSearchInputRef.current?.blur();
   };
   const selectThreadSearchResult = (thread: EnvironmentThreadShell) => {
     useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
@@ -1873,11 +1875,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-    if (event.key === "Escape" && !showThreadList) {
+    if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (isSearchingThreads) clearThreadSearch();
-      else event.currentTarget.blur();
+      dismissThreadSearch();
       return;
     }
     const count = searchResultKeys.length;
@@ -3961,7 +3962,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               isSearching={isSearchingThreads}
               searchResultCount={searchResultKeys.length}
               activeSearchResultIndex={activeSearchResultIndex}
-              onClearSearch={clearThreadSearch}
+              onClearSearch={dismissThreadSearch}
             />
           </SidebarGroup>
         }

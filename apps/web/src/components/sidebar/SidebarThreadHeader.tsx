@@ -88,12 +88,7 @@ export function SidebarThreadHeader({
           dir={textDirection(searchQuery) ?? "auto"}
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && searchExpanded && searchQuery === "") {
-              event.currentTarget.blur();
-            }
-            onSearchKeyDown(event);
-          }}
+          onKeyDown={onSearchKeyDown}
           onFocus={(event) => {
             if (event.currentTarget.clientWidth === 0) setSearchExpanded(true);
             onSearchFocus();
@@ -119,9 +114,9 @@ export function SidebarThreadHeader({
             variant="ghost-muted"
             className="shrink-0"
             aria-label={gt`Clear thread search`}
-            onClick={() => {
+            onClick={(event) => {
+              event.stopPropagation();
               onClearSearch();
-              searchInputRef.current?.focus();
             }}
           >
             <XIcon className="size-3" />
