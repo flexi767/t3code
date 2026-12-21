@@ -240,6 +240,7 @@ export const make = Effect.gen(function* () {
       issueLinkedThreads: true,
       issueLinkedState: true,
       gitLabIssueSummaries: true,
+      reviewFileGroups: true,
       issueTrackerAccounts: true,
       sideChats: true,
       vcsBranchStatus: true,

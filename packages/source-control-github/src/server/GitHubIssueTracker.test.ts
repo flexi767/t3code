@@ -54,8 +54,8 @@ const DETAIL_RESPONSE = JSON.stringify({
                 {
                   content: "THUMBS_UP",
                   viewerHasReacted: true,
-                  reactors: {
-                    totalCount: 2,
+                  reactors: { totalCount: 2 },
+                  named: {
                     nodes: [
                       { __typename: "User", login: "julius" },
                       { __typename: "User", login: "theo" },
@@ -65,7 +65,8 @@ const DETAIL_RESPONSE = JSON.stringify({
                 {
                   content: "EYES",
                   viewerHasReacted: false,
-                  reactors: { totalCount: 0, nodes: [] },
+                  reactors: { totalCount: 0 },
+                  named: { nodes: [] },
                 },
               ],
             },

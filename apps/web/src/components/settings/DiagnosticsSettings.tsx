@@ -58,7 +58,7 @@ import {
   formatCpuTime,
   formatHistoryWindowLabel,
 } from "./ResourceTelemetryDiagnostics.logic";
-import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
+import { SettingsLoadingNotice, SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { TelemetryExportSettings } from "./TelemetryExportSettings";
@@ -831,7 +831,7 @@ function DiagnosticsSettingsBody() {
   const gt = useGT();
   const m = useMessages();
   const countFormat = new Intl.NumberFormat(useFormattingLocale());
-  const { environment } = useSettingsScope();
+  const { environment, configPending } = useSettingsScope();
   const environmentId = environment?.environmentId ?? null;
   const canMaintainEnvironment = useEnvironmentScope(environmentId, AuthEnvironmentMaintainScope);
   const observability = environment?.serverConfig?.observability;
@@ -1033,6 +1033,14 @@ function DiagnosticsSettingsBody() {
   const traceDiagnosticsPartialFailure = data
     ? Option.getOrElse(data.partialFailure, () => false)
     : false;
+
+  if (environmentId === null && configPending) {
+    return (
+      <SettingsPageContainer>
+        <SettingsLoadingNotice />
+      </SettingsPageContainer>
+    );
+  }
 
   if (!canReadDiagnostics) {
     return (
