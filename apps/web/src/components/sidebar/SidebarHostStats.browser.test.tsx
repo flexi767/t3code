@@ -16,7 +16,7 @@ import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostStats, type HostProvidersByEnvironment } from "./SidebarHostStats";
 
 import { RegistryContext } from "@effect/atom-react";
-import { secondTick } from "@t3tools/client-runtime/clock";
+import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
 import * as Effect from "effect/Effect";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { environmentPresentations, environmentSummaries } from "../../state/presentation";
@@ -245,6 +245,47 @@ function hostRegistry() {
         ]),
       ),
     ],
+    [
+      environmentPresentations.presentationsWithProvidersAtom,
+      new Map([
+        [
+          "r",
+          {
+            entry: { target: { label: "R" } },
+            serverConfig: {
+              providers: [
+                {
+                  enabled: true,
+                  installed: true,
+                  driver: "claudeAgent",
+                  instanceId: "claudeAgent",
+                  auth: { status: "authenticated" },
+                  usageLimits: {
+                    checkedAt: "2026-12-03T19:16:00Z",
+                    windows: [
+                      {
+                        id: "five_hour",
+                        kind: "session",
+                        label: "Session",
+                        usedPercent: 82,
+                        resetsAt: "2026-12-03T21:00:00Z",
+                      },
+                      {
+                        id: "seven_day",
+                        kind: "weekly",
+                        label: "Weekly",
+                        usedPercent: 27,
+                        resetsAt: "2026-12-05T22:29:00Z",
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      ]),
+    ],
     [environmentSummaries.machineByIdAtom, new Map([["m5", "laptop"]])],
     [environmentThreadShells.threadShellsAtom, threads],
     ...ids.flatMap((environmentId) => {
@@ -295,6 +336,7 @@ function hostRegistry() {
 
 describe("SidebarHostStats", () => {
   it("keeps a stale guard warning inside the stats button and beside the popup title", async () => {
+    using _minute = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-03T19:17");
     using _clock = vi
       .spyOn(secondTick, "getSnapshot")
       .mockReturnValue(Date.parse("2026-12-03T19:17:46Z"));
@@ -321,6 +363,9 @@ describe("SidebarHostStats", () => {
     await userEvent.click(button);
     const popup = page.getByRole("dialog", { name: "Host stats" });
     await expect.element(popup.getByRole("alert")).toHaveTextContent("R · Stale");
+    const quota = popup.getByRole("img", { name: /Weekly · 73%/ });
+    await expect.element(quota).toHaveTextContent("73%↻ 2d 3h 12m");
+    expect(quota.element().getAttribute("aria-label")).not.toContain("Session");
   });
 
   it("opens stats and links an exact rollout blocker back to its thread", async () => {

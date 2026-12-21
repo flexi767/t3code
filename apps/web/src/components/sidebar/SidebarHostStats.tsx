@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -14,11 +15,18 @@ import type {
   FleetRolloutBlockers,
   FleetRolloutStatus,
 } from "@t3tools/contracts";
+import {
+  collectLimitAccounts,
+  collectLimitPools,
+  displayLimitWindows,
+} from "@t3tools/shared/usageLimits";
+import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { ActivityIcon, XIcon } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { formatBytes } from "../../lib/formatBytes";
 import { useThreadShells } from "../../state/entities";
@@ -28,9 +36,12 @@ import {
   useEnvironments,
 } from "../../state/environments";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { environmentPresentations } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { providerClients } from "../settings/providerDriverMeta";
 import { Button, InlineButton } from "../ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTitle, PopoverTrigger } from "../ui/popover";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -431,6 +442,61 @@ export function FleetHostRows({
   );
 }
 
+function HostQuotaSummary() {
+  const gt = useGT();
+  const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const now = Date.parse(`${useNowMinute()}:00Z`);
+  const messages = useMessages();
+  const pools = collectLimitPools(collectLimitAccounts(presentations, now), now);
+  return (
+    <div className="flex min-w-0 items-center gap-4 overflow-x-auto text-2xs whitespace-nowrap tabular-nums empty:hidden">
+      {pools.map((pool) => {
+        const windows = displayLimitWindows(pool).filter(
+          (window) => window.kind === "weekly" || window.kind === "monthly",
+        );
+        const label = providerClients.get(pool.driver)?.label ?? String(pool.driver);
+        const summary = windows.map((window) => {
+          const reset = window.resets.find(({ at }) => at > now);
+          const remaining = reset ? reset.at - now : 0;
+          const minutes = remaining % 3_600_000;
+          const duration =
+            remaining >= 86_400_000 && minutes >= 60_000
+              ? `${formatDuration(remaining, messages)} ${formatDuration(minutes, messages)}`
+              : formatDuration(remaining, messages);
+          return { window, countdown: reset ? `↻ ${duration}` : "" };
+        });
+        const primary = summary.find(({ window }) => window.kind === "weekly") ?? summary[0];
+        if (!primary) return null;
+        const title = [
+          label,
+          ...summary.map(({ window, countdown }) =>
+            `${window.label} · ${gt`${{ remaining: window.remainingPercent }}% left`} ${countdown}`.trim(),
+          ),
+        ].join("\n");
+        return (
+          <SharedTooltipTrigger
+            key={pool.driver}
+            label={title}
+            className="whitespace-pre-line"
+            side="bottom"
+            render={
+              <span
+                aria-label={title}
+                role="img"
+                className="inline-flex shrink-0 items-center gap-1"
+              >
+                <ProviderInstanceIcon driverKind={pool.driver} displayName={label} size="compact" />
+                {primary.window.remainingPercent}%
+                <span className="text-muted-foreground">{primary.countdown}</span>
+              </span>
+            }
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function SidebarHostStats({
   providersByEnvironment,
 }: {
@@ -460,10 +526,11 @@ export function SidebarHostStats({
           padding="compact"
         >
           <div className="flex w-[min(81rem,calc(100vw-4rem))] items-center gap-3">
-            <PopoverTitle>
+            <PopoverTitle className="shrink-0">
               <T>Host stats</T>
             </PopoverTitle>
-            <div className="min-w-0 flex-1">
+            {open ? <HostQuotaSummary /> : null}
+            <div className="ms-auto max-w-[35%] shrink-0 wrap-anywhere">
               <GuardNotice expanded />
             </div>
             <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label={gt`Close`} />}>
