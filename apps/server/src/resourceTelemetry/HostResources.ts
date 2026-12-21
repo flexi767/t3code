@@ -222,7 +222,7 @@ export interface PressureSample {
   readonly memorySome: number | null;
   readonly memoryFull: number | null;
   readonly agentsMemoryFull: number | null;
-  /** Linux MemAvailable over MemTotal, read where the memory PSI is the whole host's. */
+  /** Linux available memory share: host MemAvailable/MemTotal, tightened by any server cgroup limit. */
   readonly memoryAvailableShare: number | null;
   /** macOS `kern.memorystatus_vm_pressure_level`: 1 normal, 2 warning, 4 critical. */
   readonly darwinMemoryLevel: number | null;
@@ -690,6 +690,13 @@ function parseWindowsDrives(
 function cgroupNumber(text: string, pattern: RegExp): number | null {
   const value = pattern.exec(text)?.[1];
   return value === undefined ? null : Number(value);
+}
+
+function parseCgroupMemoryLimit(text: string): number {
+  const trimmed = text.trim();
+  if (trimmed === "" || trimmed === "max") return Infinity;
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 ? value : Infinity;
 }
 
 /**
@@ -1284,7 +1291,40 @@ const make = Effect.fn("makeHostResources")(function* () {
     );
   });
 
-  // Untraced: the pressure stream shares the periodic host observations on macOS.
+  // Walk the server's cgroup and ancestors so unconstrained systemd services still gate on host
+  // MemAvailable, while memory-capped containers or slices gate on their tightest limit.
+  const cgroupMemoryAvailableShare = Effect.fnUntraced(function* (
+    cgroupPath: string,
+    root: string,
+  ) {
+    let lowestShare: number | null = null;
+    let hasLimit = false;
+    for (
+      let currentPath = cgroupPath;
+      currentPath.length >= root.length;
+      currentPath = currentPath.slice(0, currentPath.lastIndexOf("/"))
+    ) {
+      const limit = Math.min(
+        parseCgroupMemoryLimit(yield* readFile(`${currentPath}/memory.high`)),
+        parseCgroupMemoryLimit(yield* readFile(`${currentPath}/memory.max`)),
+      );
+      if (Number.isFinite(limit)) {
+        hasLimit = true;
+        if (limit === 0) return { hasLimit: true, availableShare: 0 };
+        const current = cgroupNumber(yield* readFile(`${currentPath}/memory.current`), /^(\d+)$/m);
+        if (current === null) return { hasLimit: true, availableShare: null };
+        const inactive =
+          cgroupNumber(yield* readFile(`${currentPath}/memory.stat`), /^inactive_file (\d+)$/m) ??
+          0;
+        const share = Math.max(0, limit - Math.max(0, current - inactive)) / limit;
+        lowestShare = lowestShare === null ? share : Math.min(lowestShare, share);
+      }
+      if (currentPath === root || !currentPath.includes("/")) break;
+    }
+    return { hasLimit, availableShare: lowestShare };
+  });
+
+  // Untraced: it runs every few seconds while a client listens.
   const samplePressure = Effect.fnUntraced(function* () {
     const root = platform === "linux" ? yield* cgroupRoot : CGROUP_ROOT;
     const observation = platform === "darwin" ? yield* observe : null;
@@ -1313,11 +1353,20 @@ const make = Effect.fn("makeHostResources")(function* () {
     const cgroupIoPsi =
       (ioCgroup === null ? "" : yield* readFile(`${ioCgroup}/io.pressure`)) ||
       (linux ? yield* readFile(`${root}/io.pressure`) : "");
-    // The real root cgroup (WSL2 without systemd) has no memory.max; a container's own root does.
-    const hostMemoryPsi =
-      linux &&
-      (serverMemoryPsi === "" ||
-        (serverCgroupPath === root && (yield* readFile(`${root}/memory.max`)) === ""));
+    const cgroupMemory =
+      serverCgroupPath !== null
+        ? yield* cgroupMemoryAvailableShare(serverCgroupPath, root)
+        : { hasLimit: false, availableShare: null };
+    const hostAvailableShare =
+      memoryAvailable == null || memoryTotal == null || memoryTotal === 0
+        ? null
+        : memoryAvailable / memoryTotal;
+    const memoryAvailableShare =
+      cgroupMemory.hasLimit && cgroupMemory.availableShare === null
+        ? null
+        : cgroupMemory.availableShare !== null && hostAvailableShare !== null
+          ? Math.min(cgroupMemory.availableShare, hostAvailableShare)
+          : (cgroupMemory.availableShare ?? hostAvailableShare);
     // Windows reports a zero load average, which would read as calm.
     const loadOne = platform === "win32" ? null : (observation?.loadOne ?? probes.loadavg()[0]!);
     const cpuCount = Math.max(1, probes.availableParallelism());
@@ -1368,10 +1417,7 @@ const make = Effect.fn("makeHostResources")(function* () {
       memorySome: psiAverage(serverMemoryPsi, "some", "avg10") ?? kernel?.memorySomeAvg10 ?? null,
       memoryFull: psiAverage(serverMemoryPsi, "full", "avg10") ?? kernel?.memoryFullAvg10 ?? null,
       agentsMemoryFull,
-      memoryAvailableShare:
-        !hostMemoryPsi || memoryAvailable == null || memoryTotal == null || memoryTotal === 0
-          ? null
-          : memoryAvailable / memoryTotal,
+      memoryAvailableShare,
       darwinMemoryLevel,
       cpuSome,
       ioFull: cgroupIoPsi
