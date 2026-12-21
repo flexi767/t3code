@@ -1220,11 +1220,8 @@ const make = Effect.fn("makeHostResources")(function* () {
     const { disk, root, volumes } = yield* diskSpace(kernel !== null);
     const disks = yield* sampleDisks(volumes);
     const [loadOne, loadFive, loadFifteen] = platform === "win32" ? [] : probes.loadavg();
-    const memoryGuard =
-      platform === "linux" || platform === "darwin" ? yield* readGuard : undefined;
     return {
       resources: {
-        ...(memoryGuard ? { memoryGuard } : {}),
         sampledAt: yield* Clock.currentTimeMillis,
         cpuUtilization,
         ...(loadOne !== undefined && loadFive !== undefined && loadFifteen !== undefined
@@ -1267,7 +1264,16 @@ const make = Effect.fn("makeHostResources")(function* () {
     lookup: (_key: "host") => sample(),
     timeToLive: HOST_SAMPLE_INTERVAL,
   });
-  const observe = Cache.get(cache, "host");
+  const cachedObservation = Cache.get(cache, "host");
+  // A 15s heartbeat cached for 30s can cross the 45s stale threshold between client polls.
+  const observe = Effect.gen(function* () {
+    const observation = yield* cachedObservation;
+    if (platform !== "linux" && platform !== "darwin") return observation;
+    const memoryGuard = yield* readGuard.pipe(Effect.provideService(FileSystem.FileSystem, fs));
+    return memoryGuard
+      ? { ...observation, resources: { ...observation.resources, memoryGuard } }
+      : observation;
+  });
 
   const lastDarwinPressure = yield* Ref.make<{ sampledAt: number; value: HostPressure } | null>(
     null,
@@ -1327,7 +1333,7 @@ const make = Effect.fn("makeHostResources")(function* () {
   // Untraced: it runs every few seconds while a client listens.
   const samplePressure = Effect.fnUntraced(function* () {
     const root = platform === "linux" ? yield* cgroupRoot : CGROUP_ROOT;
-    const observation = platform === "darwin" ? yield* observe : null;
+    const observation = platform === "darwin" ? yield* cachedObservation : null;
     if (observation !== null) {
       const prior = yield* Ref.get(lastDarwinPressure);
       if (prior?.sampledAt === observation.resources.sampledAt) return prior.value;

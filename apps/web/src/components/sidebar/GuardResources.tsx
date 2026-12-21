@@ -55,8 +55,15 @@ export function GuardNotice({ expanded = false }: { expanded?: boolean }) {
     return reason ? [host.toUpperCase() + " · " + reason] : [];
   });
   return notices.length ? (
-    <span role="alert" className="text-destructive">
-      <TriangleAlertIcon className="size-4" />
+    <span
+      role="alert"
+      className={
+        expanded
+          ? "flex items-center gap-1.5 text-destructive"
+          : "pointer-events-none absolute -top-1.5 -right-1.5 rounded-full bg-sidebar text-destructive"
+      }
+    >
+      <TriangleAlertIcon className={expanded ? "size-4 shrink-0" : "size-3"} />
       <span className={expanded ? "text-2xs" : "sr-only"}>{notices.join(", ")}</span>
     </span>
   ) : null;

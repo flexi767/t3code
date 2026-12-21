@@ -446,8 +446,10 @@ export function SidebarHostStats({
           label={gt`Host stats`}
           render={
             <PopoverTrigger render={<SidebarMenuButton aria-label={gt`Host stats`} size="icon" />}>
-              <ActivityIcon />
-              <GuardNotice />
+              <div className="relative size-4 shrink-0">
+                <ActivityIcon className="size-4" />
+                <GuardNotice />
+              </div>
             </PopoverTrigger>
           }
         />
@@ -457,11 +459,13 @@ export function SidebarHostStats({
           className="@container w-[84rem] max-w-[calc(100vw-2rem)]"
           padding="compact"
         >
-          <div className="flex w-[min(81rem,calc(100vw-4rem))] items-center justify-between">
+          <div className="flex w-[min(81rem,calc(100vw-4rem))] items-center gap-3">
             <PopoverTitle>
               <T>Host stats</T>
             </PopoverTitle>
-            <GuardNotice expanded />
+            <div className="min-w-0 flex-1">
+              <GuardNotice expanded />
+            </div>
             <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label={gt`Close`} />}>
               <XIcon />
             </PopoverClose>

@@ -174,6 +174,39 @@ const read = Effect.gen(function* () {
 });
 
 describe("HostResources.layer", () => {
+  it.effect("refreshes the guard heartbeat independently of cached host measurements", () => {
+    const heartbeat = (time: number) =>
+      JSON.stringify({
+        time,
+        enforcing: true,
+        warnGib: 24,
+        hardGib: 32,
+        fast: false,
+        pressureHold: false,
+        exceptions: [],
+        cooldowns: {},
+        peaks: [],
+        events: [],
+      });
+    return Effect.gen(function* () {
+      setup();
+      const first = yield* read;
+      yield* TestClock.adjust("15 seconds");
+      const next = yield* read;
+      expect(first.memoryGuard?.time).toBe(100);
+      expect(next.memoryGuard?.time).toBe(115);
+      expect(next.sampledAt).toBe(first.sampledAt);
+    }).pipe(
+      Effect.provide(
+        linuxHost({
+          ...unlimitedCgroup,
+          "/test/.local/state/memory-observe/guard-status.json": [heartbeat(100), heartbeat(115)],
+        }),
+      ),
+      Effect.provideService(HostProcess.HomeDirectory, "/test"),
+    );
+  });
+
   it.effect("shares Linux PSI and host memory with the pressure stream for 30 seconds", () => {
     const reads = new Map<string, number>();
     return Effect.gen(function* () {
@@ -1234,7 +1267,7 @@ describe("HostResources pressure on Linux", () => {
           Stream.runCollect,
           Effect.forkScoped,
         );
-        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust(HostResources.HOST_SAMPLE_INTERVAL);
         const [first, second] = yield* Fiber.join(samples);
         expect(first?.memory).toBe("severe");
         expect(second?.memory).toBe("none");

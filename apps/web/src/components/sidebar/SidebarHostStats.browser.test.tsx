@@ -294,6 +294,35 @@ function hostRegistry() {
 }
 
 describe("SidebarHostStats", () => {
+  it("keeps a stale guard warning inside the stats button and beside the popup title", async () => {
+    using _clock = vi
+      .spyOn(secondTick, "getSnapshot")
+      .mockReturnValue(Date.parse("2026-12-03T19:17:46Z"));
+    const registry = hostRegistry();
+    using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
+    await using screen = await render(
+      <RegistryContext value={registry}>
+        <SharedTooltipProvider>
+          <SidebarProvider>
+            <SidebarMenu>
+              <SidebarHostStats providersByEnvironment={new Map()} />
+            </SidebarMenu>
+          </SidebarProvider>
+        </SharedTooltipProvider>
+      </RegistryContext>,
+    );
+    const button = screen.getByRole("button", { name: "Host stats" });
+    const warning = button.getByRole("alert");
+    await expect.element(warning).toHaveTextContent("R · Stale");
+    const bounds = button.element().getBoundingClientRect();
+    const badge = warning.element().getBoundingClientRect();
+    expect(badge.right).toBeLessThanOrEqual(bounds.right);
+    expect(badge.top).toBeGreaterThanOrEqual(bounds.top);
+    await userEvent.click(button);
+    const popup = page.getByRole("dialog", { name: "Host stats" });
+    await expect.element(popup.getByRole("alert")).toHaveTextContent("R · Stale");
+  });
+
   it("opens stats and links an exact rollout blocker back to its thread", async () => {
     const providersByEnvironment: HostProvidersByEnvironment = new Map([
       [
