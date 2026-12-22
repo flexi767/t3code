@@ -765,7 +765,7 @@ function PreviewSidebar(props: { layout: SidebarRowLayout }) {
               any row control (Settle, Snooze, a pull request link) can act on a sample thread. */}
           <ul
             role="presentation"
-            className="flex flex-col p-1"
+            className="@container/session flex flex-col p-1"
             onClickCapture={(event) => {
               event.preventDefault();
               event.stopPropagation();

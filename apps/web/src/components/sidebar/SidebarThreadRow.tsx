@@ -1595,15 +1595,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   );
   const contextMeter =
     variantAction === "unsettle" ? null : (
-      <span className="@container inline-flex h-4 w-10 min-w-0 items-center">
-        <span className="hidden @min-[2.5rem]:inline-flex">
-          <SessionContextMeter
-            thread={thread}
-            driverKind={providerEntry?.driverKind ?? null}
-            modelLabel={selectedModel?.name ?? modelLabel}
-            cwd={gitCwd}
-          />
-        </span>
+      // Keep container queries outside [content-visibility:auto] rows to avoid Chromium's
+      // Document::UpdateStyleAndLayoutTree SkippedContainerRecalc CHECK crash (crbug.com/595963944).
+      <span className="hidden @min-[16rem]/session:inline-flex h-4 w-10 shrink-0 items-center">
+        <SessionContextMeter
+          thread={thread}
+          driverKind={providerEntry?.driverKind ?? null}
+          modelLabel={selectedModel?.name ?? modelLabel}
+          cwd={gitCwd}
+        />
       </span>
     );
   const sessionIndicators = (
@@ -1973,7 +1973,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
-          "@container/session list-none",
+          "list-none",
           !outline && skipOffscreenClassName,
           sortable?.isDragging && "relative z-20",
           props.followsGroupDrag && "z-20 bg-sidebar",
@@ -2254,7 +2254,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "@container/session list-none py-0.5 [content-visibility:auto]",
+        "list-none py-0.5 [content-visibility:auto]",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
