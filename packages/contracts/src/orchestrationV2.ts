@@ -169,6 +169,17 @@ export const OrchestrationV2LinkedSender = Schema.Struct({
 export type OrchestrationV2LinkedSender = typeof OrchestrationV2LinkedSender.Type;
 
 /**
+ * A thread that something came from or is about. `environmentId` is absent for a thread in this
+ * environment. `title` is its title then, for a client that cannot read the thread itself.
+ */
+export const OrchestrationV2ThreadReference = Schema.Struct({
+  threadId: ThreadId,
+  environmentId: Schema.optional(EnvironmentId),
+  title: Schema.optional(Schema.String),
+});
+export type OrchestrationV2ThreadReference = typeof OrchestrationV2ThreadReference.Type;
+
+/**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
  * the run lives, which is another environment for a step that runs through a link.
  */
@@ -621,6 +632,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   pendingContextImport: Schema.optional(Schema.Boolean),
   linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+  /** The thread whose agent launched this one as a thread of its own. Not on shells. */
+  launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
   workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   handoff: Schema.optional(OrchestrationV2ThreadHandoff),
   /** Local branches from a previous move. The original child threads stay on the source. */
@@ -1505,6 +1518,13 @@ export const OrchestrationV2ContextHandoff = Schema.Struct({
       coverage: Schema.String,
       omittedItems: NonNegativeInt,
       omittedItemIds: Schema.optional(Schema.Array(TurnItemId)),
+      /**
+       * Tool items too old to fit, counted in `omittedItems` but not listed by ID: every item of
+       * the run through this ordinal is covered. A restarted run can gain later ones.
+       */
+      omittedRuns: Schema.optional(
+        Schema.Array(Schema.Struct({ runId: RunId, throughOrdinal: Schema.Number })),
+      ),
     }),
   ),
   delivery: Schema.optional(
@@ -1722,6 +1742,8 @@ export const OrchestrationV2Notification = Schema.Struct({
   outcome: OrchestrationV2NotificationOutcome,
   summary: TrimmedNonEmptyString,
   detail: Schema.optional(Schema.String),
+  /** The threads it is about, when `source` does not name one child thread here. */
+  threads: Schema.optional(Schema.Array(OrchestrationV2ThreadReference)),
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
@@ -2280,6 +2302,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       requestId: RuntimeRequestId,
       questions: Schema.Array(OrchestrationV2UserInputQuestion),
       questionAnswer: Schema.optional(UserInputAttachmentAnswerPayload),
+      /** The thread whose agent answered, when a person did not. */
+      answeredBy: Schema.optional(OrchestrationV2ThreadReference),
       responseMode: Schema.optional(Schema.Literal("message")),
     }),
     Schema.Struct({
@@ -2348,6 +2372,8 @@ function turnItemSchema<T extends Schema.DateTimeUtc | Schema.DateTimeUtcFromStr
       ...base,
       type: Schema.Literal("run_interrupt_request"),
       message: Schema.String,
+      /** The thread whose agent asked for the stop, when a person did not. */
+      stoppedBy: Schema.optional(OrchestrationV2ThreadReference),
       /** Set when the provider did not confirm the stop in time; clients then offer Force stop. */
       unresponsiveAt: Schema.optionalKey(timestamp),
     }),
@@ -3564,6 +3590,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     reason: Schema.optional(Schema.String),
+    stoppedBy: Schema.optional(OrchestrationV2ThreadReference),
     /**
      * False when the caller stops the thread's delegated tasks itself, as the server's tree walks
      * do under their caller's dispatch limit. Otherwise Stop also stops every task under the thread.
@@ -3596,6 +3623,8 @@ export const OrchestrationV2Command = Schema.Union([
     linkOrigin: Schema.optional(OrchestrationV2LinkOrigin),
     /** Only the server sets this, with `linkOrigin`, for a linked environment's delegated task. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    /** Only the server sets this, for a thread another thread's agent launched. */
+    launchedFrom: Schema.optional(OrchestrationV2ThreadReference),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     importedNativeThread: Schema.optional(
@@ -3993,6 +4022,7 @@ export const OrchestrationV2Command = Schema.Union([
     threadId: ThreadId,
     runId: RunId,
     reason: Schema.optional(Schema.String),
+    stoppedBy: Schema.optional(OrchestrationV2ThreadReference),
     holdQueue: Schema.optional(Schema.Boolean),
   }),
   Schema.Struct({
@@ -4053,6 +4083,7 @@ export const OrchestrationV2Command = Schema.Union([
     /** Who answered, stamped by the server. Absent when the responder is unknown. */
     createdBy: Schema.optional(OrchestrationV2Actor),
     creationSource: Schema.optional(OrchestrationV2CreationSource),
+    answeredBy: Schema.optional(OrchestrationV2ThreadReference),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.user-input.dismiss"),
