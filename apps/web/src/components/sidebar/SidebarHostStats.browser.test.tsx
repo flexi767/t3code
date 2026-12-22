@@ -11,6 +11,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { formatNumericDateTime } from "../../timestampFormat";
+import { visibleClock } from "../../lib/visibleClock";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarMenu, SidebarProvider } from "../ui/sidebar";
 import { SidebarHostStats, type HostProvidersByEnvironment } from "./SidebarHostStats";
@@ -338,7 +339,7 @@ describe("SidebarHostStats", () => {
   it("keeps a stale guard warning inside the stats button and beside the popup title", async () => {
     using _minute = vi.spyOn(minuteTick, "getSnapshot").mockReturnValue("2026-12-03T19:17");
     using _clock = vi
-      .spyOn(secondTick, "getSnapshot")
+      .spyOn(visibleClock(secondTick, window), "getSnapshot")
       .mockReturnValue(Date.parse("2026-12-03T19:17:46Z"));
     const registry = hostRegistry();
     using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
@@ -387,7 +388,7 @@ describe("SidebarHostStats", () => {
       ],
     ]);
     using _clock = vi
-      .spyOn(secondTick, "getSnapshot")
+      .spyOn(visibleClock(secondTick, window), "getSnapshot")
       .mockReturnValue(Date.parse("2026-12-03T19:17:00Z"));
     const registry = hostRegistry();
     using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
@@ -546,7 +547,7 @@ describe("SidebarHostStats", () => {
       .spyOn(serverEnvironment.setFactoryHostSetting, "run")
       .mockReturnValue(Effect.succeed(settings));
     using _clock = vi
-      .spyOn(secondTick, "getSnapshot")
+      .spyOn(visibleClock(secondTick, window), "getSnapshot")
       .mockReturnValue(Date.parse("2026-12-03T19:17:00Z"));
     const registry = hostRegistry();
     using _cleanup = { [Symbol.dispose]: () => registry.dispose() };
