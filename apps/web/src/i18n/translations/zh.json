@@ -22123,6 +22123,7 @@
   "23a58435bc92f3f8": "无法获取警报。",
   "41ce14d1f52c88d5": "过去七天没有生产环境警报。",
   "9e7caf514d2c91aa": "之前的会话",
+  "ded43a280aed9f20": "打开会话",
   "02a98a0210e3a311": "n/a",
   "f1352bf81c77384b": [["label"], " mem:", ["memory"], " cpu:", ["load"]],
   "fccfaeea25317b22": [["phase"], " ", ["duration"], " · Requested ", ["started"]],

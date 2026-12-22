@@ -22509,6 +22509,7 @@
   "23a58435bc92f3f8": "알림을 불러올 수 없습니다.",
   "41ce14d1f52c88d5": "최근 7일간 프로덕션 알림이 없습니다.",
   "9e7caf514d2c91aa": "이전 스레드",
+  "ded43a280aed9f20": "스레드 열기",
   "02a98a0210e3a311": "n/a",
   "f1352bf81c77384b": [["label"], " mem:", ["memory"], " cpu:", ["load"]],
   "fccfaeea25317b22": [["phase"], " ", ["duration"], " · Requested ", ["started"]],

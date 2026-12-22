@@ -23554,6 +23554,7 @@
   "23a58435bc92f3f8": "Varningar är inte tillgängliga.",
   "41ce14d1f52c88d5": "Inga produktionsvarningar de senaste sju dagarna.",
   "9e7caf514d2c91aa": "Tidigare tråd",
+  "ded43a280aed9f20": "Öppna tråd",
   "02a98a0210e3a311": "n/a",
   "f1352bf81c77384b": [["label"], " mem:", ["memory"], " cpu:", ["load"]],
   "fccfaeea25317b22": [["phase"], " ", ["duration"], " · Requested ", ["started"]],

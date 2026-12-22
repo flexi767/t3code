@@ -3907,6 +3907,7 @@ export const layerWithOptions = (
             idleFiber: null,
             pinnedSinceMs: null,
             idleThreadUnloads: new Map(),
+            internetAddressByThread: new Map(),
           };
           yield* Ref.update(sessions, (current) => {
             const key = sessionKey(input.runtime.providerSessionId);

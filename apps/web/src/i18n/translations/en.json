@@ -23417,6 +23417,7 @@
   "23a58435bc92f3f8": "Alerts unavailable.",
   "41ce14d1f52c88d5": "No production alerts in the last seven days.",
   "9e7caf514d2c91aa": "Earlier thread",
+  "ded43a280aed9f20": "Open thread",
   "02a98a0210e3a311": "n/a",
   "f1352bf81c77384b": [["label"], " mem:", ["memory"], " cpu:", ["load"]],
   "fccfaeea25317b22": [["phase"], " ", ["duration"], " · Requested ", ["started"]],

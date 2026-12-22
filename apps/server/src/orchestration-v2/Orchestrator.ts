@@ -10094,7 +10094,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       activeProviderThread?.nativeThreadRef == null;
     const legacyImportItems = movedContextRequired
       ? [
-          ...(yield* readInheritedItems(projection.thread)),
+          ...(yield* readInheritedItems(projection.thread)).flatMap((item) =>
+            "unread" in item ? [] : [item],
+          ),
           ...(yield* readHandoffItems(command.threadId)),
         ]
       : projection.thread.historyOrigin === "v1_import" && contextBoundary === 0
