@@ -48,6 +48,7 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/sidebar";
 import {
   FactoryHostActivityRows,
+  LandingQueues,
   type FactoryHostControls,
   FactoryHostControlsRow,
   useFactoryHostActivity,
@@ -411,6 +412,7 @@ export function FleetHostRows({
           }
         />
       ) : null}
+      {stats && factoryActivity ? <LandingQueues activity={factoryActivity} /> : null}
       {environments.map((environment) => (
         <div
           key={environment.environmentId}

@@ -1,3 +1,4 @@
+import { useNowSecond } from "../../hooks/useNowSecond";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -221,6 +222,60 @@ function failureUrl(failure: FactoryHostActivity["failures"][number]) {
 
 function targetLabel(project: string | null, issue: number | null) {
   return issue === null ? project : `${project ?? ""} #${issue}`.trim();
+}
+
+function QueueAge({ since }: { since: string }) {
+  const messages = useMessages();
+  const now = useNowSecond();
+  return (
+    <time dateTime={since}>{formatDuration(Math.max(0, now - Date.parse(since)), messages)}</time>
+  );
+}
+
+export function LandingQueues({ activity }: { activity: FactoryHostActivity }) {
+  const messages = useMessages();
+  const ranked = (activity.running ?? [])
+    .flatMap(({ kind, queue, host, project, issue }) =>
+      kind === "landing" && queue ? [{ ...queue, host, project, issue }] : [],
+    )
+    .toSorted((a, b) => a.position - b.position);
+  const waiting = activity.waitingLandings ?? [];
+  return (
+    <div className="col-span-full flex flex-wrap items-baseline gap-x-4 gap-y-1 pb-2 text-2xs tabular-nums text-muted-foreground">
+      <a
+        className="font-semibold hover:underline"
+        href={`${FACTORY_DASHBOARD}/queue`}
+        target="_blank"
+        rel="noreferrer"
+      >
+        <T>Landing queue</T>
+      </a>
+      {ranked.map(({ position, host, project, issue, enteredAt }) => (
+        <span key={`${project}:${issue}:${position}`}>
+          <strong>#{position}</strong> {targetLabel(project, issue)} · {host} ·{" "}
+          <QueueAge since={enteredAt} />
+        </span>
+      ))}
+      {waiting.length > 0 ? (
+        <strong>
+          <T>Waiting for a slot</T>
+        </strong>
+      ) : null}
+      {waiting.map(({ host, pid, project, issue, waitingSince, waitMs }) => (
+        <span key={`${host}:${pid}`}>
+          {[targetLabel(project, issue), host].filter(Boolean).join(" · ")}
+          {waitingSince ? (
+            <>
+              {" "}
+              · <QueueAge since={waitingSince} />
+            </>
+          ) : waitMs != null ? (
+            ` · ${formatDuration(waitMs, messages)}`
+          ) : null}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function FactoryHostActivityRows({

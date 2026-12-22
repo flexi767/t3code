@@ -507,6 +507,12 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Landing running · caria #52" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-r");
+    await expect
+      .element(popup.getByRole("link", { name: "Landing queue" }))
+      .toHaveAttribute("href", "https://sf.topkoli.com/queue");
+    await expect.element(popup.getByText("#3 caria #52 · r · 11m 0s")).toBeVisible();
+    await expect.element(popup.getByText("Waiting for a slot")).toBeVisible();
+    await expect.element(popup.getByText("sf #54 · s · 1m 30s")).toBeVisible();
     // The landing runs on R; its worker's thread is on S.
     const crossHostRow = popup.getByRole("listitem").filter({
       has: page.getByRole("link", { name: "Landing running · caria #52" }),
