@@ -37,6 +37,7 @@ import { formatBytes } from "../../lib/formatBytes";
 import { useServerConfigs, useThreadShells } from "../../state/entities";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { canMoveThreadsAtom, openThreadHandoffDialog } from "../../state/threadHandoff";
+import { textDirection } from "../../textDirection";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { formatNumericDateTime } from "../../timestampFormat";
 import { useForceStopThread } from "../chat/useForceStopThread";
@@ -291,7 +292,11 @@ function PressureDetails(props: { readonly strained: ReadonlyArray<Strained> }) 
       </PopoverTitle>
       {props.strained.map((entry) => (
         <section key={entry.environmentId} className="mt-3 space-y-3">
-          {only === undefined ? <h3 className="text-xs font-medium">{entry.label}</h3> : null}
+          {only === undefined ? (
+            <h3 dir="auto" className="text-xs font-medium">
+              {entry.label}
+            </h3>
+          ) : null}
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
             <p className="text-2xs text-muted-foreground">
               {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
@@ -447,7 +452,9 @@ function HostPressureAgentRow(props: {
     <li className="min-w-0">
       <div className="flex min-w-0 items-center gap-2 text-2xs">
         {threadRef === null ? (
-          <span className="min-w-0 flex-1 truncate">{name}</span>
+          <span dir="auto" className="min-w-0 flex-1 truncate">
+            {name}
+          </span>
         ) : (
           <span className="min-w-0 flex-1 truncate *:max-w-full">
             <InlineButton
@@ -458,7 +465,9 @@ function HostPressureAgentRow(props: {
                 })
               }
             >
-              <span className="truncate">{name}</span>
+              <span dir={textDirection(name ?? "")} className="truncate">
+                {name}
+              </span>
             </InlineButton>
           </span>
         )}
