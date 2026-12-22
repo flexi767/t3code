@@ -490,12 +490,21 @@ export function FleetHostRows({
   );
 }
 
+const hostQuotaOrder = new Map([
+  ["codex", 0],
+  ["claudeAgent", 1],
+  ["antigravity", 2],
+  ["opencode", 4],
+]);
+
 function HostQuotaSummary() {
   const gt = useGT();
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const now = Date.parse(`${useNowMinute()}:00Z`);
   const messages = useMessages();
-  const pools = collectLimitPools(collectLimitAccounts(presentations, now), now);
+  const pools = collectLimitPools(collectLimitAccounts(presentations, now), now).toSorted(
+    (a, b) => (hostQuotaOrder.get(a.driver) ?? 3) - (hostQuotaOrder.get(b.driver) ?? 3),
+  );
   return (
     <div className="flex min-w-0 items-center gap-4 overflow-x-auto text-2xs whitespace-nowrap tabular-nums empty:hidden">
       {pools.map((pool) => {
