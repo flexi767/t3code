@@ -387,82 +387,103 @@ export function FleetHostRows({
     if (active) active.push(thread);
     else activeByHost.set(thread.environmentId, [thread]);
   }
-  if (environments.length === 0)
-    return (
+  const gt = useGT();
+  const header = stats ? (
+    <div className="mb-2 flex w-[min(81rem,calc(100vw-4rem))] items-center gap-3 border-b">
+      {factoryActivity?.fleet ? (
+        <Tabs.List className="flex min-w-0 @3xl:shrink-0 gap-4 overflow-x-auto text-xs text-muted-foreground [&>button]:border-b-2 [&>button]:border-transparent [&>button]:py-2 [&>button[data-active]]:border-primary [&>button[data-active]]:text-foreground">
+          <Tabs.Tab value="hosts">
+            <T>Hosts</T>
+          </Tabs.Tab>
+          <Tabs.Tab value="capacity">
+            <T>Capacity</T>
+          </Tabs.Tab>
+          <Tabs.Tab value="landings">
+            <T>Landings</T>
+          </Tabs.Tab>
+          <Tabs.Tab value="alerts">
+            <T>Alerts</T>
+          </Tabs.Tab>
+        </Tabs.List>
+      ) : null}
+      <HostQuotaSummary />
+      <div className="ms-auto max-w-[35%] shrink-0 wrap-anywhere">
+        <GuardNotice expanded />
+      </div>
+      <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label={gt`Close`} />}>
+        <XIcon />
+      </PopoverClose>
+    </div>
+  ) : null;
+  const hosts =
+    environments.length === 0 ? (
       <p className="text-2xs">
         <T>No hosts connected</T>
       </p>
-    );
-  const hosts = (
-    <div
-      className={
-        stats
-          ? "grid w-[min(81rem,calc(100vw-4rem))] grid-cols-1 @3xl:grid-cols-2"
-          : "divide-y divide-border/60"
-      }
-    >
-      {stats && controls && factoryActivity ? (
-        <Placement
-          settings={controls.settings}
-          running={
-            new Map(
-              environments.map((e) => [
-                e.environmentId,
-                activeByHost.get(e.environmentId)?.length ?? 0,
-              ]),
-            )
-          }
-        />
-      ) : null}
-      {stats && factoryActivity && !factoryActivity.fleet ? (
-        <LandingQueues activity={factoryActivity} />
-      ) : null}
-      {environments.map((environment) => (
-        <div
-          key={environment.environmentId}
-          className={
-            stats
-              ? "min-w-0 border-t border-border/60 first:border-t-0 @3xl:nth-[2]:border-t-0 @3xl:odd:pr-3 @3xl:even:border-l @3xl:even:pl-3"
-              : undefined
-          }
-        >
-          <HostRow
-            environment={environment}
-            stats={stats}
-            activeThreads={activeByHost.get(environment.environmentId) ?? []}
-            threads={threads}
-            factoryActivity={factoryActivity}
-            controls={controls}
-            machine={machines.get(environment.environmentId) ?? "server"}
-            providerEntries={
+    ) : (
+      <div
+        className={
+          stats
+            ? "grid w-[min(81rem,calc(100vw-4rem))] grid-cols-1 @3xl:grid-cols-2"
+            : "divide-y divide-border/60"
+        }
+      >
+        {stats && controls && factoryActivity ? (
+          <Placement
+            settings={controls.settings}
+            running={
+              new Map(
+                environments.map((e) => [
+                  e.environmentId,
+                  activeByHost.get(e.environmentId)?.length ?? 0,
+                ]),
+              )
+            }
+          />
+        ) : null}
+        {stats && factoryActivity && !factoryActivity.fleet ? (
+          <LandingQueues activity={factoryActivity} />
+        ) : null}
+        {environments.map((environment) => (
+          <div
+            key={environment.environmentId}
+            className={
               stats
-                ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
+                ? "min-w-0 border-t border-border/60 first:border-t-0 @3xl:nth-[2]:border-t-0 @3xl:odd:pr-3 @3xl:even:border-l @3xl:even:pl-3"
                 : undefined
             }
-            providersByEnvironment={providersByEnvironment}
-            onNavigate={onNavigate}
-          />
-        </div>
-      ))}
-    </div>
-  );
-  if (!stats || !factoryActivity?.fleet) return hosts;
+          >
+            <HostRow
+              environment={environment}
+              stats={stats}
+              activeThreads={activeByHost.get(environment.environmentId) ?? []}
+              threads={threads}
+              factoryActivity={factoryActivity}
+              controls={controls}
+              machine={machines.get(environment.environmentId) ?? "server"}
+              providerEntries={
+                stats
+                  ? (providersByEnvironment?.get(environment.environmentId) ?? emptyProviderEntries)
+                  : undefined
+              }
+              providersByEnvironment={providersByEnvironment}
+              onNavigate={onNavigate}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  if (!stats) return hosts;
+  if (!factoryActivity?.fleet)
+    return (
+      <>
+        {header}
+        {hosts}
+      </>
+    );
   return (
     <Tabs.Root defaultValue="hosts" className="w-[min(81rem,calc(100vw-4rem))] max-w-full">
-      <Tabs.List className="mb-2 flex gap-4 overflow-x-auto border-b text-xs text-muted-foreground [&>button]:border-b-2 [&>button]:border-transparent [&>button]:py-2 [&>button[data-active]]:border-primary [&>button[data-active]]:text-foreground">
-        <Tabs.Tab value="hosts">
-          <T>Hosts</T>
-        </Tabs.Tab>
-        <Tabs.Tab value="capacity">
-          <T>Capacity</T>
-        </Tabs.Tab>
-        <Tabs.Tab value="landings">
-          <T>Landings</T>
-        </Tabs.Tab>
-        <Tabs.Tab value="alerts">
-          <T>Alerts</T>
-        </Tabs.Tab>
-      </Tabs.List>
+      {header}
       <Tabs.Panel value="hosts">{hosts}</Tabs.Panel>
       <FleetPanels activity={factoryActivity} environments={environments} onNavigate={onNavigate} />
     </Tabs.Root>
@@ -552,18 +573,9 @@ export function SidebarHostStats({
           className="@container w-[84rem] max-w-[calc(100vw-2rem)]"
           padding="compact"
         >
-          <div className="flex w-[min(81rem,calc(100vw-4rem))] items-center gap-3">
-            <PopoverTitle className="shrink-0">
-              <T>Host stats</T>
-            </PopoverTitle>
-            {open ? <HostQuotaSummary /> : null}
-            <div className="ms-auto max-w-[35%] shrink-0 wrap-anywhere">
-              <GuardNotice expanded />
-            </div>
-            <PopoverClose render={<Button variant="ghost" size="icon-xs" aria-label={gt`Close`} />}>
-              <XIcon />
-            </PopoverClose>
-          </div>
+          <PopoverTitle className="sr-only">
+            <T>Host stats</T>
+          </PopoverTitle>
           {open ? (
             <FleetHostRows
               stats
