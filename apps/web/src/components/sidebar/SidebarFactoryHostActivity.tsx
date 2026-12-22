@@ -13,7 +13,7 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../state/environments";
@@ -495,10 +495,12 @@ export function FactoryHostActivityRows({
 }
 
 export function FleetPanels({
+  placement,
   activity,
   environments,
   onNavigate,
 }: {
+  placement: ReactNode;
   activity: FactoryHostActivity;
   environments: readonly EnvironmentPresentation[];
   onNavigate: () => void;
@@ -550,6 +552,7 @@ export function FleetPanels({
             ))}
           </tbody>
         </table>
+        {placement}
       </Tabs.Panel>
       <Tabs.Panel value="landings" className="space-y-2">
         <LandingQueues activity={activity} />

@@ -11,6 +11,7 @@ import { useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";
 import { useNowSecond } from "../../hooks/useNowSecond";
+import type { EnvironmentPresentation } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
@@ -71,48 +72,78 @@ export function GuardNotice({ expanded = false }: { expanded?: boolean }) {
 
 export function Placement({
   settings,
+  environments,
   running,
 }: {
-  settings: FactoryHostSettings;
+  settings: FactoryHostSettings | undefined;
+  environments: readonly EnvironmentPresentation[];
   running: ReadonlyMap<EnvironmentId, number>;
 }) {
   const gt = useGT();
   const now = useNowSecond();
   const hosts = useAtomValue(fleet);
+  const reports = new Map(hosts.map((h, index) => [h.environmentId, { ...h, index }]));
   return (
-    <div className="col-span-full flex flex-wrap gap-x-4 pb-2 text-2xs tabular-nums text-muted-foreground">
-      <strong>{gt`Placement preview`}</strong>
-      {["caria", "factory", "rawrust"].map((project) => {
-        const choices = hosts
-          .flatMap(({ host, environmentId, guard }) => {
-            const plan = guard.resources?.projects[project];
-            const config = settings[host];
-            const age = toServerClock(environmentId, now) / 1000 - guard.time;
-            if (
-              !config ||
-              config.drain ||
-              !guard.enforcing ||
-              guard.pressureHold ||
-              guard.resources?.diskRisk ||
-              age < 0 ||
-              age > 45 ||
-              !plan?.slots ||
-              (project === "rawrust" && host !== "m3" && host !== "m5")
-            )
-              return [];
-            const room = Math.min(plan.slots, config.maxRuns - (running.get(environmentId) ?? 0));
-            return room > 0
-              ? [{ host, score: room * (101 - Math.min(100, guard.resources?.cpu ?? 100)) }]
-              : [];
-          })
-          .sort((a, b) => b.score - a.score);
-        return (
-          <span key={project}>
-            {project} → {choices[0]?.host.toUpperCase() ?? "·"}
-          </span>
-        );
-      })}
-    </div>
+    <section className="mt-4 space-y-2">
+      <h3 className="font-semibold">{gt`Placement preview`}</h3>
+      <p className="text-muted-foreground">{gt`Estimated best host for one more task. Factory makes the final assignment.`}</p>
+      <div className="grid gap-4 @3xl:grid-cols-3">
+        {["caria", "factory", "rawrust"].map((project) => {
+          const choices = environments
+            .map(({ environmentId, label, connection }) => {
+              const sample = reports.get(environmentId);
+              const host = sample?.host ?? label.trim().toLowerCase();
+              const guard = sample?.guard;
+              const config = settings?.[host];
+              const row = { environmentId, host, index: sample?.index ?? hosts.length };
+              const excluded = (reason: string) => ({ ...row, reason, score: 0 });
+              if (connection.phase !== "connected") return excluded(gt`Disconnected`);
+              if (project === "rawrust" && host !== "m3" && host !== "m5")
+                return excluded(gt`M3 or M5 only`);
+              if (!config) return excluded(gt`Host settings unavailable`);
+              if (config.drain) return excluded(gt`Draining`);
+              if (!guard) return excluded(gt`No memory guard report`);
+              const age = toServerClock(environmentId, now) / 1000 - guard.time;
+              if (age < 0 || age > 45) return excluded(gt`Invalid or stale report`);
+              if (!guard.enforcing) return excluded(gt`Memory guard not enforcing`);
+              if (guard.pressureHold) return excluded(gt`Memory pressure`);
+              if (guard.resources?.diskRisk) return excluded(gt`Low disk space`);
+              const plan = guard.resources?.projects[project];
+              if (!plan) return excluded(gt`No project estimate`);
+              if (!plan.slots) return excluded(gt`Insufficient memory`);
+              const room = Math.min(plan.slots, config.maxRuns - (running.get(environmentId) ?? 0));
+              if (room <= 0) return excluded(gt`Agent limit reached`);
+              const cpu = guard.resources?.cpu ?? 100;
+              return {
+                ...row,
+                score: room * (101 - Math.min(100, cpu)),
+                reason: gt`Free slots ${{ room }} · ${{ cpu }}% CPU`,
+              };
+            })
+            .sort((a, b) => b.score - a.score || a.index - b.index);
+          const first = choices[0];
+          return (
+            <div key={project}>
+              <h4 className="mb-1 font-medium">
+                {project} → {first?.score ? first.host.toUpperCase() : gt`No eligible host`}
+              </h4>
+              {choices.map(({ environmentId, host, reason, score }) => (
+                <div
+                  key={environmentId}
+                  className="flex items-baseline gap-2 border-t border-border/60 py-1 text-2xs"
+                >
+                  <span className="w-6 shrink-0 font-medium">{host.toUpperCase()}</span>
+                  <span className="text-muted-foreground">{reason}</span>
+                  {score > 0 ? (
+                    <span className="ms-auto">{gt`Score ${{ score: Math.round(score) }}`}</span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

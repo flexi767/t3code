@@ -428,19 +428,6 @@ export function FleetHostRows({
             : "divide-y divide-border/60"
         }
       >
-        {stats && controls && factoryActivity ? (
-          <Placement
-            settings={controls.settings}
-            running={
-              new Map(
-                environments.map((e) => [
-                  e.environmentId,
-                  activeByHost.get(e.environmentId)?.length ?? 0,
-                ]),
-              )
-            }
-          />
-        ) : null}
         {stats && factoryActivity && !factoryActivity.fleet ? (
           <LandingQueues activity={factoryActivity} />
         ) : null}
@@ -485,7 +472,25 @@ export function FleetHostRows({
     <Tabs.Root defaultValue="hosts" className="w-[min(81rem,calc(100vw-4rem))] max-w-full">
       {header}
       <Tabs.Panel value="hosts">{hosts}</Tabs.Panel>
-      <FleetPanels activity={factoryActivity} environments={environments} onNavigate={onNavigate} />
+      <FleetPanels
+        activity={factoryActivity}
+        environments={environments}
+        onNavigate={onNavigate}
+        placement={
+          <Placement
+            settings={controls?.settings}
+            environments={environments}
+            running={
+              new Map(
+                environments.map((e) => [
+                  e.environmentId,
+                  activeByHost.get(e.environmentId)?.length ?? 0,
+                ]),
+              )
+            }
+          />
+        }
+      />
     </Tabs.Root>
   );
 }
