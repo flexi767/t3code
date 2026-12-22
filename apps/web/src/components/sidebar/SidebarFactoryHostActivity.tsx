@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -234,7 +235,7 @@ function QueueAge({ since }: { since: string }) {
 
 export function LandingQueues({ activity }: { activity: FactoryHostActivity }) {
   const messages = useMessages();
-  const ranked = (activity.running ?? [])
+  const ranked = (activity.fleet ? [] : (activity.running ?? []))
     .flatMap(({ kind, queue, host, project, issue }) =>
       kind === "landing" && queue ? [{ ...queue, host, project, issue }] : [],
     )
@@ -489,6 +490,150 @@ export function FactoryHostActivityRows({
           );
         })}
       </ul>
+    </div>
+  );
+}
+
+export function FleetPanels({
+  activity,
+  environments,
+  onNavigate,
+}: {
+  activity: FactoryHostActivity;
+  environments: readonly EnvironmentPresentation[];
+  onNavigate: () => void;
+}) {
+  const messages = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const fleet = activity.fleet;
+  if (!fleet) return null;
+  const r = environments.find((e) => isHost(e, "r"));
+  return (
+    <div className="text-xs tabular-nums">
+      <Tabs.Panel value="capacity">
+        <table className="w-full text-left [&_td]:py-2 [&_tr]:border-b">
+          <thead className="text-muted-foreground">
+            <tr>
+              <th>
+                <T>Host</T>
+              </th>
+              <th>
+                <T>Agents</T>
+              </th>
+              <th>
+                <T>Verifies</T>
+              </th>
+              <th>
+                <T>Last report</T>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {fleet.hosts.map((h) => (
+              <tr key={h.host}>
+                <th>{h.host}</th>
+                <td>
+                  {h.agents ?? "…"} / {h.maxRuns ?? "…"}
+                </td>
+                <td>
+                  {h.verifies ?? "…"} / {h.slots ?? "…"}
+                </td>
+                <td>
+                  {h.stale ? (
+                    <span className="text-destructive">
+                      <T>Stale</T> ·{" "}
+                    </span>
+                  ) : null}
+                  <QueueAge since={h.seenAt} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Tabs.Panel>
+      <Tabs.Panel value="landings" className="space-y-2">
+        <LandingQueues activity={activity} />
+        <p>
+          <T>Last hour</T> · {fleet.landed} <T>landed</T> · {fleet.failed} <T>failed</T>
+        </p>
+        <p className="text-muted-foreground">
+          <T>Wait estimates use the last hour’s pace after three successful landings.</T>
+        </p>
+        {fleet.queues.map((q) => (
+          <section key={q.name} className="border-t py-2">
+            <h3 className="font-semibold">
+              {q.name} · {q.depth ?? "…"}
+            </h3>
+            {q.entries.map((e) => (
+              <div key={e.position} className="py-1">
+                #{e.position} · {targetLabel(e.project, e.issue)} · {e.host ?? "…"} · {e.state} ·{" "}
+                <QueueAge since={e.enteredAt} />
+                {e.position > 1 && q.entries[0] ? (
+                  <>
+                    {" "}
+                    · <T>Behind</T> {targetLabel(q.entries[0].project, q.entries[0].issue)} (
+                    {q.entries[0].state})
+                  </>
+                ) : null}
+                {e.estimateMs === null ? null : (
+                  <>
+                    {" "}
+                    · <T>Estimated wait</T> {formatDuration(e.estimateMs, messages)}
+                  </>
+                )}
+              </div>
+            ))}
+          </section>
+        ))}
+      </Tabs.Panel>
+      <Tabs.Panel value="alerts" className="divide-y">
+        {!fleet.linksAvailable ? (
+          <p>
+            <T>Responder thread records unavailable.</T>
+          </p>
+        ) : null}
+        {!fleet.alerts ? (
+          <p>
+            <T>Alerts unavailable.</T>
+          </p>
+        ) : fleet.alerts.length === 0 ? (
+          <p>
+            <T>No production alerts in the last seven days.</T>
+          </p>
+        ) : (
+          fleet.alerts.map((a) => {
+            const id = a.threadId;
+            return (
+              <div
+                className="flex flex-wrap items-baseline gap-2 py-2"
+                key={id ?? [a.at, a.source, a.host].join(":")}
+              >
+                <time className="text-muted-foreground" dateTime={a.at}>
+                  {formatNumericDateTime(a.at, timestampFormat)}
+                </time>
+                <span>
+                  {a.source} · {a.host}
+                </span>
+                {id && r ? (
+                  <InlineButton
+                    render={
+                      <Link
+                        to="/$environmentId/$threadId"
+                        params={buildThreadRouteParams(scopeThreadRef(r.environmentId, id))}
+                      />
+                    }
+                    onClick={onNavigate}
+                  >
+                    {a.decision === "legacy" ? <T>Earlier thread</T> : <T>Open thread</T>}
+                  </InlineButton>
+                ) : (
+                  <span className="text-muted-foreground">{a.decision}</span>
+                )}
+              </div>
+            );
+          })
+        )}
+      </Tabs.Panel>
     </div>
   );
 }

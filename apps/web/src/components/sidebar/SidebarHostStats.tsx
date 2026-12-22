@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -49,6 +50,7 @@ import { SidebarMenuButton, SidebarMenuItem, useSidebarMobile } from "../ui/side
 import {
   FactoryHostActivityRows,
   LandingQueues,
+  FleetPanels,
   type FactoryHostControls,
   FactoryHostControlsRow,
   useFactoryHostActivity,
@@ -391,7 +393,7 @@ export function FleetHostRows({
         <T>No hosts connected</T>
       </p>
     );
-  return (
+  const hosts = (
     <div
       className={
         stats
@@ -412,7 +414,9 @@ export function FleetHostRows({
           }
         />
       ) : null}
-      {stats && factoryActivity ? <LandingQueues activity={factoryActivity} /> : null}
+      {stats && factoryActivity && !factoryActivity.fleet ? (
+        <LandingQueues activity={factoryActivity} />
+      ) : null}
       {environments.map((environment) => (
         <div
           key={environment.environmentId}
@@ -441,6 +445,27 @@ export function FleetHostRows({
         </div>
       ))}
     </div>
+  );
+  if (!stats || !factoryActivity?.fleet) return hosts;
+  return (
+    <Tabs.Root defaultValue="hosts" className="w-[min(81rem,calc(100vw-4rem))] max-w-full">
+      <Tabs.List className="mb-2 flex gap-4 overflow-x-auto border-b text-xs text-muted-foreground [&>button]:border-b-2 [&>button]:border-transparent [&>button]:py-2 [&>button[data-active]]:border-primary [&>button[data-active]]:text-foreground">
+        <Tabs.Tab value="hosts">
+          <T>Hosts</T>
+        </Tabs.Tab>
+        <Tabs.Tab value="capacity">
+          <T>Capacity</T>
+        </Tabs.Tab>
+        <Tabs.Tab value="landings">
+          <T>Landings</T>
+        </Tabs.Tab>
+        <Tabs.Tab value="alerts">
+          <T>Alerts</T>
+        </Tabs.Tab>
+      </Tabs.List>
+      <Tabs.Panel value="hosts">{hosts}</Tabs.Panel>
+      <FleetPanels activity={factoryActivity} environments={environments} onNavigate={onNavigate} />
+    </Tabs.Root>
   );
 }
 

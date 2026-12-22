@@ -1326,7 +1326,56 @@ const WsServerGetFleetRolloutBlockersRpc = Rpc.make(WS_METHODS.serverGetFleetRol
   error: EnvironmentAuthorizationError,
 });
 
+const FleetCount = Schema.NullOr(NonNegativeInt);
 export const FactoryHostActivity = Schema.Struct({
+  fleet: Schema.optionalKey(
+    Schema.Struct({
+      sampledAt: IsoDateTime,
+      landed: NonNegativeInt,
+      failed: NonNegativeInt,
+      linksAvailable: Schema.Boolean,
+      hosts: Schema.Array(
+        Schema.Struct({
+          host: TrimmedNonEmptyString,
+          seenAt: IsoDateTime,
+          stale: Schema.Boolean,
+          agents: FleetCount,
+          maxRuns: FleetCount,
+          verifies: FleetCount,
+          slots: FleetCount,
+        }),
+      ),
+      queues: Schema.Array(
+        Schema.Struct({
+          name: TrimmedNonEmptyString,
+          depth: FleetCount,
+          completed: NonNegativeInt,
+          entries: Schema.Array(
+            Schema.Struct({
+              position: NonNegativeInt,
+              project: TrimmedNonEmptyString,
+              issue: NonNegativeInt,
+              host: Schema.NullOr(TrimmedNonEmptyString),
+              state: TrimmedNonEmptyString,
+              enteredAt: IsoDateTime,
+              estimateMs: FleetCount,
+            }),
+          ),
+        }),
+      ),
+      alerts: Schema.NullOr(
+        Schema.Array(
+          Schema.Struct({
+            at: IsoDateTime,
+            host: TrimmedNonEmptyString,
+            source: TrimmedNonEmptyString,
+            decision: TrimmedNonEmptyString,
+            threadId: Schema.NullOr(ThreadId),
+          }),
+        ),
+      ),
+    }),
+  ),
   version: Schema.Literal(1),
   supervisors: Schema.Array(Schema.Struct({ host: TrimmedNonEmptyString, threadId: ThreadId })),
   running: Schema.optionalKey(

@@ -48,7 +48,9 @@ const decodeHold = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ owner: Schema.String, expiresAtMs: Schema.Number })),
 );
 
-const readFactoryActivity = HttpClient.get("http://127.0.0.1:43002/api/t3/host-activity").pipe(
+const readFactoryActivity = HttpClient.get(
+  "http://127.0.0.1:43002/api/t3/host-activity?fleet=1",
+).pipe(
   Effect.flatMap(HttpClientResponse.filterStatusOk),
   Effect.flatMap(HttpClientResponse.schemaBodyJson(FactoryHostActivity)),
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),

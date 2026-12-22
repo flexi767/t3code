@@ -141,6 +141,66 @@ const settings = {
   r: { drain: false, moveDrain: false, maxRuns: 8, verifySlots: 3 },
 };
 const activity = {
+  fleet: {
+    sampledAt: "2026-12-03T19:17:00Z",
+    landed: 6,
+    failed: 2,
+    linksAvailable: true,
+    hosts: [
+      {
+        host: "r",
+        agents: 2,
+        maxRuns: 5,
+        verifies: 1,
+        slots: 3,
+        seenAt: "2026-12-03T19:16:00Z",
+        stale: false,
+      },
+    ],
+    queues: [
+      {
+        name: "caria/main",
+        depth: 2,
+        completed: 6,
+        entries: [
+          {
+            position: 1,
+            project: "caria",
+            issue: 50,
+            host: "s",
+            state: "verifying",
+            enteredAt: "2026-12-03T19:05:00Z",
+            estimateMs: null,
+          },
+          {
+            position: 2,
+            project: "caria",
+            issue: 52,
+            host: "r",
+            state: "waiting",
+            enteredAt: "2026-12-03T19:06:00Z",
+            estimateMs: 600000,
+          },
+        ],
+      },
+    ],
+    alerts: [
+      {
+        at: "2026-12-03T19:06:00Z",
+        source: "http-probe",
+        host: "s",
+        decision: "triggered",
+        threadId: "responder-thread",
+      },
+      {
+        at: "2026-12-03T19:07:00Z",
+        source: "http-probe",
+        host: "s",
+        decision: "cooldown",
+        threadId: null,
+      },
+    ],
+  },
   version: 1,
   supervisors: [{ host: "s", threadId: "running" }],
   running: [
@@ -507,12 +567,21 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Landing running · caria #52" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/machines#host-r");
+    await userEvent.click(popup.getByRole("tab", { name: "Capacity" }));
+    await expect.element(popup.getByText("2 / 5", { exact: true })).toBeVisible();
+    await userEvent.click(popup.getByRole("tab", { name: "Alerts" }));
+    await expect
+      .element(popup.getByRole("link", { name: "Open thread" }))
+      .toHaveAttribute("href", "/r/responder-thread");
+    await expect.element(popup.getByText("cooldown")).toBeVisible();
+    await userEvent.click(popup.getByRole("tab", { name: "Landings" }));
     await expect
       .element(popup.getByRole("link", { name: "Landing queue" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/queue");
-    await expect.element(popup.getByText("#3 caria #52 · r · 11m 0s")).toBeVisible();
+    await expect.element(popup.getByText(/Behind caria #50 .*Estimated wait 10m/)).toBeVisible();
     await expect.element(popup.getByText("Waiting for a slot")).toBeVisible();
     await expect.element(popup.getByText("sf #54 · s · 1m 30s")).toBeVisible();
+    await userEvent.click(popup.getByRole("tab", { name: "Hosts" }));
     // The landing runs on R; its worker's thread is on S.
     const crossHostRow = popup.getByRole("listitem").filter({
       has: page.getByRole("link", { name: "Landing running · caria #52" }),
