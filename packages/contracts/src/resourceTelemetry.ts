@@ -516,6 +516,7 @@ export const ResourceMonitorMemoryPressureEvent = Schema.Struct({
   availableMemoryBytes: Schema.optionalKey(NonNegativeInt),
   linuxCpu: Schema.optionalKey(
     Schema.Struct({
+      ids: Schema.optionalKey(Schema.String),
       idle: NonNegativeInt,
       total: NonNegativeInt,
       count: PositiveInt,

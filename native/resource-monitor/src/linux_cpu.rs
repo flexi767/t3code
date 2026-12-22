@@ -8,6 +8,7 @@ struct CpuCounters {
     idle: u64,
     total: u64,
     count: u32,
+    ids: String,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -61,6 +62,8 @@ fn cpu_counters(stat: &str, affinity: &[(u32, u32)]) -> Option<CpuCounters> {
         result.total += times.iter().sum::<u64>();
         result.idle += times[3] + times[4];
         result.count += 1;
+        result.ids.push_str(&id.to_string());
+        result.ids.push(',');
     }
     (result.count > 0).then_some(result)
 }
@@ -140,7 +143,8 @@ mod tests {
             Some(CpuCounters {
                 idle: 243,
                 total: 304,
-                count: 2
+                count: 2,
+                ids: "0,8,".into(),
             }),
         );
         assert!(cpu_counters(stat, &[(10, 11)]).is_none());

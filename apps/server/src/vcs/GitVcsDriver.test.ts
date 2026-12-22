@@ -1832,7 +1832,8 @@ it.effect.each(["ignored", "ordinary", "ignored beside a large import"])(
       const file = path.join(cwd, "fixture.json");
       if (kind === "ignored beside a large import") {
         // Quoted as octal, each set of paths lists more than the 16 MiB output cap: one is
-        // committed and later ignored, the other a staged import.
+        // committed and later ignored, the other a staged import. Paths stay under macOS's
+        // 1,024-byte limit.
         const deep = path.join(...Array.from({ length: 3 }, () => "記事資料集目録".repeat(12)));
         for (const folder of ["committed", "imported"]) {
           yield* fs.makeDirectory(path.join(cwd, folder, deep), { recursive: true });

@@ -124,7 +124,7 @@ function parseCpuList(list: string): ReadonlySet<number> | null {
 
 // os.cpus() compacts online CPUs, so its indices are not CPU ids; /proc/stat lines are keyed.
 function pinnedCpu(stat: string, allowed: ReadonlySet<number>) {
-  const cpu = { idle: 0, total: 0, count: 0 };
+  const cpu = { idle: 0, total: 0, count: 0, ids: "" };
   for (const [, id, fields] of stat.matchAll(/^cpu(\d+) (.+)$/gm)) {
     if (!allowed.has(Number(id))) continue;
     const counters = (fields ?? "").trim().split(/\s+/).map(Number);
@@ -134,6 +134,7 @@ function pinnedCpu(stat: string, allowed: ReadonlySet<number>) {
     cpu.idle += idle;
     cpu.total += idle + at(0) + at(1) + at(2) + at(5) + at(6) + at(7);
     cpu.count++;
+    cpu.ids += `${id},`;
   }
   return cpu.count > 0 ? cpu : null;
 }
@@ -147,7 +148,7 @@ function readCpu(getCpus: () => ReadonlyArray<HostCpuSample>) {
     }),
     { idle: 0, total: 0 },
   );
-  return { ...cpu, count: cpus.length };
+  return { ...cpu, count: cpus.length, ids: "" };
 }
 
 interface CpuLimit {
@@ -174,6 +175,7 @@ function cpuIdleBetween(before: CpuReading | null, after: CpuReading | null): nu
     after === null ||
     after.at - before.at > CPU_SAMPLE_MAX_AGE_MS ||
     before.count !== after.count ||
+    before.ids !== after.ids ||
     after.total <= before.total ||
     after.idle < before.idle
   ) {
@@ -834,6 +836,7 @@ const make = Effect.fn("makeHostResources")(function* () {
         const { ancestors, ...cpu } = reading.linuxCpu;
         return {
           ...cpu,
+          ids: cpu.ids ?? "",
           ancestors: new Map(Object.entries(ancestors)),
           at: yield* Clock.currentTimeMillis,
         } satisfies CpuReading;
@@ -1155,7 +1158,7 @@ const make = Effect.fn("makeHostResources")(function* () {
     const cgroup = yield* serverCgroup;
     let cpu = yield* readServerCpu(cgroup);
     let before = yield* Ref.get(lastResourceCpu);
-    if (cpuIdleBetween(before, cpu) === null) {
+    if (before?.quota !== cpu.quota || cpuIdleBetween(before, cpu) === null) {
       // Only a cold or expired counter needs a second read.
       before = cpu;
       yield* Effect.sleep("200 millis");
