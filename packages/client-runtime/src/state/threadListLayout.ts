@@ -1412,7 +1412,8 @@ export function buildThreadListItems(input: {
   ) => {
     // A closed shelf keeps only the open thread. Its group cannot expand until the shelf opens.
     const grouped =
-      loaded === null || shape.variant === "folder"
+      // Working lists running threads from every group flat, so a closed group hides none.
+      loaded === null || shape.variant === "folder" || section === "working"
         ? { threads: listed, outlines: null, headings: [], ends: null, activeIds: null }
         : layoutThreadGroupSection({
             threads: listed,
