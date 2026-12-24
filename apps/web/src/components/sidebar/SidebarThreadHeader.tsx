@@ -105,6 +105,8 @@ export function SidebarThreadHeader({
             variant="ghost-muted"
             className="shrink-0"
             aria-label={gt`Clear thread search`}
+            // Keeps focus in the input, so the click closes the search exactly as Escape does.
+            onPointerDown={(event) => event.preventDefault()}
             onClick={(event) => {
               event.stopPropagation();
               onClearSearch();
