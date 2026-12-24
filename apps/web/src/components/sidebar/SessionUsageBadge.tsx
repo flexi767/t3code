@@ -1,5 +1,5 @@
-import { type EnvironmentId, type ThreadId } from "@t3tools/contracts";
-import { AuthDiagnosticsReadScope } from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
 import { useRef, useState } from "react";
 import { useEnvironmentQuery } from "../../state/query";
 import { sessionUsageAtom } from "../../state/sessionUsage";

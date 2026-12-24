@@ -2,17 +2,15 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
+import { CommandId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  ThreadId,
   ThreadMoveError,
-  type ProjectId,
   type ThreadMoveArchive,
   type ThreadMoveBundle,
   type ThreadMoveImportInput,
   type ThreadMoveReceipt,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadMove";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

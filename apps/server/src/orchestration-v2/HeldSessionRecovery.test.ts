@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts";
+import { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderAdapterEvent } from "@t3tools/provider-core/server/ProviderAdapter";
 
 import { planHeldSession, unfinishedRuns, type RecoveringRun } from "./HeldSessionRecovery.ts";

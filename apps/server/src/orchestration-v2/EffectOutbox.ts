@@ -3,20 +3,22 @@ import {
   CheckpointScopeId,
   CommandId,
   MessageId,
-  ModelSelection,
   NodeId,
   NonNegativeInt,
-  OrchestrationV2ProviderThread,
   ProviderSessionId,
   RunAttemptId,
-  ProviderApprovalDecision,
-  ProviderUserInputAnswers,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
   RuntimeRequestId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
+import {
+  ProviderApprovalDecision,
+  ProviderUserInputAnswers,
+} from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
@@ -326,6 +328,10 @@ export interface EffectOutboxV2Shape {
   /** A held thread's agent didn't die, so its controls stay deliverable after the restart. */
   readonly keepEffectsOfHeldThreads: (
     threadIds: ReadonlySet<ThreadId>,
+  ) => Effect.Effect<void, EffectOutboxError>;
+  /** Resolves once the thread's interrupted turns have been resumed or declined. */
+  readonly awaitRestartContinuations: (
+    threadId: ThreadId,
   ) => Effect.Effect<void, EffectOutboxError>;
   readonly reconcileAfterProcessLoss: Effect.Effect<
     { readonly requeued: number; readonly cancelled: number },
@@ -767,6 +773,25 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         },
         Effect.mapError(
           (cause) => new EffectOutboxError({ operation: "reconcile-process-loss", cause }),
+        ),
+      ),
+      awaitRestartContinuations: Effect.fn("EffectOutbox.awaitRestartContinuations")(
+        function* (threadId) {
+          const rows = yield* sql<{ readonly effect_id: string }>`
+            SELECT effect_id
+            FROM orchestration_v2_effect_outbox
+            WHERE thread_id = ${threadId}
+              AND status IN ('pending', 'running')
+              AND effect_type = 'provider-runtime.continue'
+          `.pipe(NodeSqliteClient.readOnly);
+          yield* Effect.forEach(rows, ({ effect_id }) => service.awaitSettled(effect_id), {
+            discard: true,
+          });
+        },
+        Effect.mapError((cause) =>
+          isEffectOutboxError(cause)
+            ? cause
+            : new EffectOutboxError({ operation: "await-restart-continuations", cause }),
         ),
       ),
       reconcileAfterProcessLoss: Effect.gen(function* () {

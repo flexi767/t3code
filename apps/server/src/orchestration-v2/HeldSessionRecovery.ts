@@ -1,9 +1,5 @@
-import {
-  isOrchestrationV2WorkActive,
-  type ProviderThreadId,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { type ProviderThreadId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -1,13 +1,16 @@
 import "~/index.css";
 import { environmentCatalog } from "../../connection/catalog";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId, ProjectId, type AuthSessionState } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type AuthSessionState } from "@t3tools/contracts/auth";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { render } from "../../../test/render";
 import { ThreadMachineTransfer } from "./ThreadMachineTransfer";
 
 import { RegistryContext } from "@effect/atom-react";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { page } from "vite-plus/test/browser";
 import { environmentSession } from "../../state/session";
 import { environmentPresentations } from "../../state/presentation";

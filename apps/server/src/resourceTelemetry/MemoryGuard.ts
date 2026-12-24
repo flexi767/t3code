@@ -1,4 +1,4 @@
-import { MemoryGuardSnapshot } from "@t3tools/contracts";
+import { MemoryGuardSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

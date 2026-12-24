@@ -8,10 +8,10 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  type ScopedThreadRef,
-  type EnvironmentId,
-  ThreadMoveError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ThreadMoveError } from "@t3tools/contracts/threadMove";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useProject, useProjects, useServerConfigs, useThreadShell } from "../state/entities";

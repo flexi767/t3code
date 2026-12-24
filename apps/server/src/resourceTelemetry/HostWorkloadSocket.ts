@@ -1,6 +1,6 @@
 // Effect has no Unix domain socket service. Keep the listener scoped here.
 
-import type { ResourceMonitorMemoryPressureEvent } from "@t3tools/contracts";
+import type { ResourceMonitorMemoryPressureEvent } from "@t3tools/contracts/resourceTelemetry";
 import * as NodeNet from "node:net";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

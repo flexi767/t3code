@@ -9,8 +9,8 @@ import {
   AuthOrchestrationReadScope,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  ThreadMoveError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { ThreadMoveError } from "@t3tools/contracts/threadMove";
 import * as Dialog from "../../components/ui/Dialog";
 import { useProjects } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";

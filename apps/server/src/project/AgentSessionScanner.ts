@@ -6,17 +6,21 @@ import * as NodeZlib from "node:zlib";
 import {
   AgentSessionImportSource,
   AgentSessionScanError,
-  ClaudeSettings,
-  CodexSettings,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  resolveProviderInstanceEnabled,
-  trimAsciiWhitespace,
   type AgentSessionProjectCandidate,
   type AgentSessionProjectGit,
   type AgentSessionScanResult,
+} from "@t3tools/contracts/agentSessions";
+import { trimAsciiWhitespace } from "@t3tools/contracts/baseSchemas";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
   type ProviderInstanceConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import {
+  ClaudeSettings,
+  CodexSettings,
+  resolveProviderInstanceEnabled,
+} from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -56,6 +60,8 @@ import {
 } from "./AgentSessionJson.ts";
 
 const TRANSCRIPT_PREFIX_BYTES = 32 * 1024;
+
+const isTranscriptJsonLimitError = Schema.is(TranscriptJsonLimitError);
 
 class TranscriptParseError extends Schema.TaggedError<TranscriptParseError>()(
   "TranscriptParseError",
@@ -265,7 +271,14 @@ export type AgentSessionRecentThread =
     }
   | { readonly _tag: "AlreadyImported"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
-  | { readonly _tag: "Skipped" };
+  | { readonly _tag: "Skipped"; readonly reason: AgentSessionSkipReason };
+
+/** Why a transcript counted as skipped. Empty conversations and duplicates are not counted at all. */
+export type AgentSessionSkipReason =
+  | "limit"
+  | "unreadable"
+  | "outside-project"
+  | "nothing-to-import";
 
 export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
@@ -1152,8 +1165,34 @@ export const make = Effect.gen(function* () {
     normalizeForWorktreeMatch(candidatePath, foldWorktreeCase).startsWith(
       normalizeForWorktreeMatch(t3Dirs.baseDir, foldWorktreeCase),
     ) || isT3ManagedWorktree(candidatePath, t3Dirs.worktreesDir, foldWorktreeCase);
-  const isExcludedProjectPath = (candidatePath: string, t3Dirs = configuredT3Dirs) =>
-    isScratchPath(candidatePath) || isT3OwnedPath(candidatePath, t3Dirs);
+  // Scratch roots are never discovered, but one the user added as a project imports like any other.
+  const isExcludedProjectPath = (
+    candidatePath: string,
+    explicitRoots: ReadonlySet<string>,
+    t3Dirs = configuredT3Dirs,
+  ) =>
+    (isScratchPath(candidatePath) &&
+      !explicitRoots.has(normalizeProjectPathForComparison(candidatePath))) ||
+    isT3OwnedPath(candidatePath, t3Dirs);
+
+  /** Reads the stored projects once per operation, with the comparison keys of their roots. */
+  const listProjects = Effect.fn("AgentSessionScanner.listProjects")(function* () {
+    const projects = yield* projectStore
+      .listShells()
+      .pipe(
+        Effect.mapError(
+          (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+        ),
+      );
+    const roots = new Set<string>();
+    for (const project of projects) {
+      const root = path.resolve(expandHomePath(project.workspaceRoot, homeDir));
+      roots.add(normalizeProjectPathForComparison(root));
+      // The symlink re-checks compare real paths: a project may link to home, and macOS keeps /tmp at /private/tmp.
+      roots.add(normalizeProjectPathForComparison(yield* realPathOf(root)));
+    }
+    return { projects, roots };
+  });
 
   const listDirectory = (directory: string, contents: "folders" | "files" | "pi" = "files") =>
     fileSystem.readDirectoryEntries(directory).pipe(
@@ -1216,15 +1255,18 @@ export const make = Effect.gen(function* () {
   /** Stats a directory that may be offered as a project, or none when it is missing or excluded. */
   const projectDirectoryStats = Effect.fn("AgentSessionScanner.projectDirectoryStats")(function* (
     directory: string,
+    explicitRoots: ReadonlySet<string>,
   ) {
-    if (isExcludedProjectPath(directory)) return Option.none<FileSystem.File.Info>();
+    if (isExcludedProjectPath(directory, explicitRoots)) {
+      return Option.none<FileSystem.File.Info>();
+    }
     const stats = yield* statOption(directory);
     if (Option.isNone(stats) || stats.value.type !== "Directory") return Option.none();
     const realPath = yield* fileSystem
       .realPath(directory)
       .pipe(Effect.orElseSucceed(() => directory));
     // Symlinks can disguise excluded worktree paths; re-check their targets.
-    return isExcludedProjectPath(realPath, realT3Dirs) ? Option.none() : stats;
+    return isExcludedProjectPath(realPath, explicitRoots, realT3Dirs) ? Option.none() : stats;
   });
 
   // Paths whose own read outlived the deadline, mapped to when they may be read
@@ -1363,12 +1405,12 @@ export const make = Effect.gen(function* () {
 
   /** Maps each directory to the project it counts toward: a linked worktree counts toward its main checkout. */
   const resolveDirectoryProjects = Effect.fn("AgentSessionScanner.resolveDirectoryProjects")(
-    function* (resolvedDirectories: ReadonlyArray<string>) {
+    function* (resolvedDirectories: ReadonlyArray<string>, explicitRoots: ReadonlySet<string>) {
       // Stat every directory first so one batch reads all git identities.
       const directories = new Map<string, Option.Option<FileSystem.File.Info>>();
       for (const resolved of resolvedDirectories) {
         if (directories.has(resolved)) continue;
-        directories.set(resolved, yield* projectDirectoryStats(resolved));
+        directories.set(resolved, yield* projectDirectoryStats(resolved, explicitRoots));
       }
       const directoryGitIdentities = yield* readGitIdentities(
         Array.from(directories).flatMap(([directory, stats]) =>
@@ -1391,7 +1433,9 @@ export const make = Effect.gen(function* () {
         } else if (gitIdentity._tag === "Worktree") {
           const { mainCheckout } = gitIdentity;
           const mainStats =
-            mainCheckout === null ? Option.none() : yield* projectDirectoryStats(mainCheckout);
+            mainCheckout === null
+              ? Option.none()
+              : yield* projectDirectoryStats(mainCheckout, explicitRoots);
           projects.set(
             resolved,
             mainCheckout !== null && Option.isSome(mainStats)
@@ -1682,12 +1726,12 @@ export const make = Effect.gen(function* () {
                 },
                 catch: (cause) => new TranscriptParseError({ filePath, cause }),
               });
-              if (!withinBudget) return null;
+              if (!withinBudget) return "limit";
             }
 
             // A full rollout that fills the budget is only usable if it ends here.
             if (readToEnd && bytesRead === readBytes && Option.isSome(yield* readChunk(1))) {
-              return null;
+              return "limit";
             }
 
             if (
@@ -1697,7 +1741,7 @@ export const make = Effect.gen(function* () {
                 catch: (cause) => new TranscriptParseError({ filePath, cause }),
               }))
             )
-              return null;
+              return "limit";
             return sameTranscriptIdentity(expected, transcriptIdentity(filePath, yield* file.stat))
               ? {
                   records: source === "claudeAgent" ? claudeHistory.records() : records,
@@ -1713,7 +1757,11 @@ export const make = Effect.gen(function* () {
     ).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("Could not read imported transcript", { filePath, cause }).pipe(
-          Effect.as(null),
+          Effect.as(
+            cause._tag === "TranscriptParseError" && isTranscriptJsonLimitError(cause.cause)
+              ? ("limit" as const)
+              : null,
+          ),
         ),
       ),
     );
@@ -2285,6 +2333,7 @@ export const make = Effect.gen(function* () {
   // Keep retries finite even for corrupt transcripts or an exceptionally large session archive.
   let scanMultiplier = 1;
   const scan: AgentSessionScanner["Service"]["scan"] = Effect.gen(function* () {
+    const { projects: importedProjects, roots: explicitRoots } = yield* listProjects();
     cachedCandidates = yield* collectCandidates(scanMultiplier);
     const { candidates: raw, truncated } = cachedCandidates;
     if (truncated) scanMultiplier = Math.min(scanMultiplier * 2, 16);
@@ -2304,6 +2353,7 @@ export const make = Effect.gen(function* () {
         const expanded = expandHomePath(candidate.cwd, homeDir);
         return path.isAbsolute(expanded) ? [path.resolve(expanded)] : [];
       }),
+      explicitRoots,
     );
 
     for (const candidate of raw) {
@@ -2335,13 +2385,6 @@ export const make = Effect.gen(function* () {
     }
 
     // Resolve persisted roots too; transcripts may use different symlinks to the same directory.
-    const importedProjects = yield* projectStore
-      .listShells()
-      .pipe(
-        Effect.mapError(
-          (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
-        ),
-      );
     const importedProjectsByRoot = new Map<string, (typeof importedProjects)[number]>();
     for (const project of importedProjects) {
       const projectRoot = path.resolve(expandHomePath(project.workspaceRoot, homeDir));
@@ -2393,9 +2436,13 @@ export const make = Effect.gen(function* () {
     workspaceRoot: string,
     completedSources: ReadonlyArray<AgentSessionImportSource>,
   ) {
+    const { roots: explicitRoots } = yield* listProjects();
     const root = path.resolve(expandHomePath(workspaceRoot, homeDir));
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
-    if (isExcludedProjectPath(root) || isExcludedProjectPath(realRoot, realT3Dirs)) {
+    if (
+      isExcludedProjectPath(root, explicitRoots) ||
+      isExcludedProjectPath(realRoot, explicitRoots, realT3Dirs)
+    ) {
       return Stream.empty;
     }
     const rootIdentity = yield* directoryIdentity(root);
@@ -2426,13 +2473,14 @@ export const make = Effect.gen(function* () {
       const expanded = expandHomePath(candidate.cwd, homeDir);
       return path.isAbsolute(expanded) ? [path.resolve(expanded)] : [];
     });
-    const directoryProjects = yield* resolveDirectoryProjects(candidateDirectories);
+    const directoryProjects = yield* resolveDirectoryProjects(candidateDirectories, explicitRoots);
     const belongsToRoot = Effect.fn("AgentSessionScanner.belongsToRoot")(function* (
       resolved: string,
     ) {
       if ((yield* directoryIdentity(resolved)) === rootIdentity) return true;
       if (!directoryProjects.has(resolved)) {
-        const project = (yield* resolveDirectoryProjects([resolved])).get(resolved) ?? null;
+        const project =
+          (yield* resolveDirectoryProjects([resolved], explicitRoots)).get(resolved) ?? null;
         directoryProjects.set(resolved, project);
       }
       return directoryProjects.get(resolved)?.key === rootIdentity;
@@ -2573,7 +2621,7 @@ export const make = Effect.gen(function* () {
         if (
           base.end_byte_offset > (compressed ? decompressionBudget.bytesRemaining : bytesRemaining)
         ) {
-          return null;
+          return "limit";
         }
         visited.add(base.thread_id);
         const stats = yield* statOption(filePath);
@@ -2586,7 +2634,7 @@ export const make = Effect.gen(function* () {
           decompressionBudget,
           { endByteOffset: base.end_byte_offset, historyBytes },
         );
-        if (inherited === null) return null;
+        if (inherited === null || inherited === "limit") return inherited;
         historyBytes = inherited.historyBytes;
         // The rollout's own session_meta names the thread; inherited ones may name a fork parent.
         prefixes.unshift(inherited.records.filter((record) => record.type !== "session_meta"));
@@ -2609,11 +2657,11 @@ export const make = Effect.gen(function* () {
             `${candidate.providerInstanceId}\0${transcript.filePath}`,
           );
           if (completed === undefined && (transcriptsRemaining === 0 || bytesRemaining === 0)) {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped", reason: "limit" });
           }
           const stats = yield* statOption(transcript.filePath);
           if (Option.isNone(stats) || stats.value.type !== "File") {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped", reason: "unreadable" });
           }
           const identity = transcriptIdentity(transcript.filePath, stats.value);
           const completedSource = completed?.find(
@@ -2636,7 +2684,7 @@ export const make = Effect.gen(function* () {
             (isCompressedTranscript(transcript.filePath) &&
               decompressionBudget.bytesRemaining === 0)
           ) {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped", reason: "limit" });
           }
           bytesRemaining -= identity.size;
           const snapshot = yield* readTranscript(
@@ -2645,23 +2693,29 @@ export const make = Effect.gen(function* () {
             candidate.source,
             decompressionBudget,
           );
+          if (snapshot === "limit") {
+            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped", reason: "limit" });
+          }
           if (snapshot === null) {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped", reason: "unreadable" });
           }
 
           if (Option.isNone(snapshot.cwd)) {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped", reason: "unreadable" });
           }
           const expandedCwd = expandHomePath(
             yield* projectCwd(snapshot.cwd.value, transcript.projectRoots),
             homeDir,
           );
           if (!path.isAbsolute(expandedCwd) || !(yield* belongsToRoot(path.resolve(expandedCwd)))) {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({
+              _tag: "Skipped",
+              reason: "outside-project",
+            });
           }
           const worktree = yield* rootWorktree(path.resolve(expandedCwd));
 
-          const inheritedRecords =
+          const historyBase =
             candidate.source === "codex"
               ? yield* readCodexHistoryBase(
                   candidate.providerInstanceId,
@@ -2670,6 +2724,7 @@ export const make = Effect.gen(function* () {
                   snapshot.historyBytes,
                 )
               : null;
+          const inheritedRecords = historyBase === "limit" ? null : historyBase;
           const parsedThread = parseAgentSessionRecords(
             {
               source: candidate.source,
@@ -2689,14 +2744,20 @@ export const make = Effect.gen(function* () {
             snapshot.droppedMessageCount,
           );
           if (parsedThread === "empty") {
-            // null means an unreadable history base, which may hold the conversation.
+            // A history base the read could not deliver may hold the conversation.
             if (candidate.source === "codex" && inheritedRecords === null) {
-              return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+              return Option.some<AgentSessionRecentThread>({
+                _tag: "Skipped",
+                reason: historyBase === "limit" ? "limit" : "unreadable",
+              });
             }
             return Option.none<AgentSessionRecentThread>();
           }
           if (parsedThread === null) {
-            return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+            return Option.some<AgentSessionRecentThread>({
+              _tag: "Skipped",
+              reason: "nothing-to-import",
+            });
           }
           // Unusable transcripts still cost bytes, but charging a slot would block older
           // sessions on every retry because those files are never recorded as imported.

@@ -3,9 +3,8 @@ import {
   AuthFilesystemReadScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  type EnvironmentMachineKind,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { type EnvironmentMachineKind, type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { textDirection } from "~/textDirection";
 import { useServerConfigs } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";

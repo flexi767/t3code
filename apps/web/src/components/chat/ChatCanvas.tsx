@@ -12,7 +12,7 @@ import {
 } from "./canvasStore";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { observeResize } from "../../lib/observeResize";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useClientSettings } from "../../hooks/useSettings";
 import { useResizableWidth } from "../../hooks/useResizableWidth";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";

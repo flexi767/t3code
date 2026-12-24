@@ -1,4 +1,4 @@
-import { ThreadMoveError } from "@t3tools/contracts";
+import { ThreadMoveError } from "@t3tools/contracts/threadMove";
 import * as Effect from "effect/Effect";
 import { assert, it } from "@effect/vitest";
 

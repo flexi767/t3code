@@ -1,12 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toServerClock } from "@t3tools/client-runtime/clock";
-import {
-  AuthEnvironmentMaintainScope,
-  type EnvironmentId,
-  type FactoryHostSettings,
-  type MemoryGuardSnapshot,
-} from "@t3tools/contracts";
-import { Atom, AsyncResult } from "effect/reactivity";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type FactoryHostSettings } from "@t3tools/contracts/rpc";
+import { type MemoryGuardSnapshot } from "@t3tools/contracts/resourceTelemetry";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useState } from "react";

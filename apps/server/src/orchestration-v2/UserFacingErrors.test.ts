@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { SqlError, classifySqliteError } from "effect/sql/SqlError";
+import * as SqlError from "effect/sql/SqlError";
 
 import { toPersistenceSqlError } from "../persistence/Errors.ts";
 import { TurnAdmissionHeldError } from "./TurnAdmission.ts";
@@ -16,7 +16,7 @@ describe("userFacingDispatchErrorMessage", () => {
 
   it("keeps unknown SQL failures contextual without exposing driver text or parameters", () => {
     const cause = Object.assign(new Error("private-query-data"), { errcode: 1 });
-    const error = new SqlError({ reason: classifySqliteError(cause) });
+    const error = new SqlError.SqlError({ reason: SqlError.classifySqliteError(cause) });
     const message = userFacingDispatchErrorMessage({
       cause: toPersistenceSqlError("OrchestrationEventStore.append:query")(error),
     });

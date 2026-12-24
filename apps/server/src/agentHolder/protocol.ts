@@ -1,10 +1,6 @@
-import type {
-  OrchestrationV2ProviderSession,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { OrchestrationV2ProviderSession } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 
 import type { RetainedEvent } from "./retainedEvents.ts";

@@ -1,10 +1,7 @@
 import { environmentCatalog } from "../../connection/catalog";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -19,7 +16,9 @@ import { SidebarHostStats, type HostProvidersByEnvironment } from "./SidebarHost
 import { RegistryContext } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
 import * as Effect from "effect/Effect";
-import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { environmentPresentations, environmentSummaries } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { environmentSession } from "../../state/session";

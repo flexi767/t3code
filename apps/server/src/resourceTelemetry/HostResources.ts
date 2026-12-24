@@ -1,23 +1,21 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no free-space query.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
-import type {
-  HostDiskSpaceReading,
-  HostDiskVolume,
-  HostDiskSnapshot,
-  HostPressure,
-  HostPressureAgent,
-  HostPressureLevel,
-  HostPressureSevereSince,
-  HostResourcesSnapshot,
-  ResourceMonitorMemoryPressureEvent,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
+  type HostDiskSpaceReading,
+  type HostDiskVolume,
+  type ResourceMonitorMemoryPressureEvent,
+  type HostDiskSnapshot,
+  type HostPressure,
+  type HostPressureAgent,
+  type HostPressureLevel,
+  type HostPressureSevereSince,
+  type HostResourcesSnapshot,
   CALM_HOST_PRESSURE,
   HOST_PRESSURE_KINDS,
   hostPressureRanking,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -34,7 +32,8 @@ import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as Config from "../config.ts";
 import { readGuard } from "./MemoryGuard.ts";

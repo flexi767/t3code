@@ -4,8 +4,8 @@ import {
   AuthFilesystemReadScope,
   AuthFilesystemWriteScope,
   AuthSourceControlWriteScope,
-  EnvironmentHttpApi,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { requireEnvironmentScope } from "../auth/http.ts";

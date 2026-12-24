@@ -2,13 +2,12 @@ import { Tabs } from "@base-ui/react/tabs";
 import { useNowSecond } from "../../hooks/useNowSecond";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { AuthDiagnosticsReadScope, AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
 import {
-  AuthDiagnosticsReadScope,
-  AuthEnvironmentMaintainScope,
   type FactoryHostActivity,
   type FactoryHostSettingInput,
   type FactoryHostSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/rpc";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";

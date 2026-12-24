@@ -8,14 +8,13 @@ import {
   resolveThreadWorkingStartedAt,
   threadRuntimeIsActive,
 } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   FactoryHostActivity,
   FactoryHostSettings,
-  MemoryGuardSnapshot,
   FleetRolloutBlockers,
-  FleetRolloutStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/rpc";
+import type { MemoryGuardSnapshot, FleetRolloutStatus } from "@t3tools/contracts/resourceTelemetry";
 import {
   collectLimitAccounts,
   collectLimitPools,

@@ -23,16 +23,17 @@ import {
   T3CHAT_PLAN_TUNNEL_LIMITS,
   type RelayClientDeviceRecord,
   type RelayClientEnvironmentRecord,
-  type RelayHostRequest,
   type RelayT3ChatLinkResponse,
 } from "@t3tools/contracts/relay";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { RelayHostRequest } from "@t3tools/contracts/relayHostRequests";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { deadlineAfter, secondTick } from "@t3tools/client-runtime/clock";
 import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useSyncExternalStore } from "react";
 
 import { isElectron } from "../env";

@@ -1,11 +1,9 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type AuthSessionState,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type AuthSessionState } from "@t3tools/contracts/auth";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

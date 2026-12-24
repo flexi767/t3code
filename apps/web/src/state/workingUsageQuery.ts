@@ -1,4 +1,4 @@
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 export function workingUsageQuery<A>(
   query: Atom.Atom<A>,

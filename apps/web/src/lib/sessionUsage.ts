@@ -1,4 +1,4 @@
-import { UsageDay, type UsageTokenTotals } from "@t3tools/contracts";
+import { UsageDay, type UsageTokenTotals } from "@t3tools/contracts/usage";
 
 export const SESSION_USAGE_WINDOW = {
   sinceDay: UsageDay.make("2000-01-01"),

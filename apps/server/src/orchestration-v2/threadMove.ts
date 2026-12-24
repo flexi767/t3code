@@ -6,14 +6,18 @@ import {
   EventId,
   NonNegativeInt,
   type ProjectId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type ThreadMoveArchive,
   ThreadMoveBundle,
   ThreadMoveError,
-  TrimmedNonEmptyString,
+} from "@t3tools/contracts/threadMove";
+import {
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadProjectionJson,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import {

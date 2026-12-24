@@ -8,12 +8,12 @@ import type {
   UsageResolution,
   UsageTokenTotals,
   UsageThreadTotals,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 
 import { EMPTY_TOTALS, type UsageRecord } from "@t3tools/provider-core/server/usage";
+import { formatUsageDay } from "@t3tools/shared/usageFormat";
 import { lookupRate, priceUsageWithCacheSavings, type RateTable } from "./usagePricing.ts";
 
-// en-CA gives ISO-ordered parts in the requested zone; Date getters are host-local.
 function makeDayFormatter(timeZone: string): (timestampMs: number) => string | null {
   let format: Intl.DateTimeFormat;
   try {
@@ -72,7 +72,7 @@ function makeDayFormatter(timeZone: string): (timestampMs: number) => string | n
       unverifiedDay = { start, end };
       return undefined;
     }
-    const label = format.format(new Date(start));
+    const label = formatUsageDay(format, start);
     for (let s = Math.ceil(start / slotMs); (s + 1) * slotMs <= end; s++) days.set(s, label);
     return label;
   };
@@ -86,12 +86,12 @@ function makeDayFormatter(timeZone: string): (timestampMs: number) => string | n
       day = fillLocalDay(slot);
     }
     if (day === undefined) {
-      const first = format.format(new Date(Math.max(-MAX_DATE_MS, slot * slotMs)));
-      const last = format.format(new Date(Math.min(MAX_DATE_MS, (slot + 1) * slotMs - 1)));
+      const first = formatUsageDay(format, Math.max(-MAX_DATE_MS, slot * slotMs));
+      const last = formatUsageDay(format, Math.min(MAX_DATE_MS, (slot + 1) * slotMs - 1));
       day = first === last ? first : null;
       days.set(slot, day);
     }
-    return day ?? format.format(new Date(timestampMs));
+    return day ?? formatUsageDay(format, timestampMs);
   };
 }
 

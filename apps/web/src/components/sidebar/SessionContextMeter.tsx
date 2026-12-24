@@ -1,12 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useState } from "react";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
-import {
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationOperateScope,
-  type ProviderDriverKind,
-} from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
+import { AuthDiagnosticsReadScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useEnvironmentQuery } from "../../state/query";
 import { sessionUsageAtom } from "../../state/sessionUsage";
 import { threadEnvironment } from "../../state/threads";

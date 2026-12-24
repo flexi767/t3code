@@ -1,8 +1,7 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ISSUE_SUMMARY_BATCH_LIMIT,
   IssueListResult,
-  WS_METHODS,
-  type EnvironmentId,
   type IssueAssigneeCandidate,
   type IssueCandidates,
   type IssueComment,
@@ -16,9 +15,11 @@ import {
   type IssueRef,
   type IssueScopeRef,
   type ThreadIssueLink,
+  type IssueState,
   type IssueSummary,
   type IssueCandidatesInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Arr from "effect/Array";
 import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -26,7 +27,9 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Request from "effect/Request";
 import * as RequestResolver from "effect/RequestResolver";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   type AtomCommandResult,
@@ -35,6 +38,7 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentQueryAtomFamily,
   isAwaitingAnswer,
+  selectEnvironmentQueryData,
 } from "./runtime.ts";
 import { createLinkedThreadRefreshesAtomFamily } from "./pullRequests.ts";
 import { persistQuery, type QueryPersistence } from "./queryPersistence.ts";
@@ -287,6 +291,10 @@ export function linkedStateInput(links: ReadonlyArray<ThreadIssueLink>): IssueLi
   return { scopes: [...scopes.values()] };
 }
 
+const SIDEBAR_PENDING_DETAILS = 4;
+
+type LinkedIssueMode = "summary" | "detail";
+
 type IssueListRefreshMode = "manual" | "background";
 
 /**
@@ -442,6 +450,43 @@ export function createIssueEnvironmentAtoms<R, E>(
       );
     }),
   });
+  const queryForLink = (input: IssueRef, mode: LinkedIssueMode) =>
+    mode === "summary" && input.tracker === "gitlab" ? summary : detail;
+
+  const sidebarStates = Atom.family((key: string) => {
+    const [environmentId, refs, mode] = JSON.parse(key) as [
+      EnvironmentId,
+      IssueRef[],
+      LinkedIssueMode,
+    ];
+    const queries: Array<ReturnType<typeof summary | typeof detail>> = [];
+    return Atom.make((get): IssueState | null => {
+      let pending = 0;
+      let missing = false;
+      let first: IssueState | undefined;
+      let incomplete: IssueState | undefined;
+      // The first open link decides the badge. Stay subscribed through it so closing
+      // it resumes the scan. Only full details need a window: summaries already batch.
+      for (const [index, ref] of refs.entries()) {
+        const query = queryForLink(ref, mode);
+        queries[index] ??= query({ environmentId, input: ref }, "sidebar");
+        const result = get(queries[index]);
+        const state = selectEnvironmentQueryData(result)?.state;
+        if (state?.category === "open") return state;
+        if (state === undefined) {
+          missing = true;
+          if (query === detail && AsyncResult.isInitial(result)) {
+            pending++;
+            if (pending === SIDEBAR_PENDING_DETAILS) return null;
+          }
+        } else {
+          first ??= state;
+          if (state.closeReason && state.closeReason !== "completed") incomplete ??= state;
+        }
+      }
+      return missing ? null : (incomplete ?? first ?? null);
+    });
+  });
   const detailRef = ({ projectId, tracker, host, scope, key }: IssueRef): IssueRef => ({
     projectId,
     tracker,
@@ -532,6 +577,17 @@ export function createIssueEnvironmentAtoms<R, E>(
     }),
     summary,
     detail,
+    linked: (
+      environmentId: EnvironmentId,
+      link: ThreadIssueLink,
+      mode: LinkedIssueMode,
+      mountScope?: string,
+    ) => queryForLink(link, mode)({ environmentId, input: detailRef(link) }, mountScope),
+    sidebarState: (
+      environmentId: EnvironmentId,
+      links: ReadonlyArray<ThreadIssueLink>,
+      mode: LinkedIssueMode,
+    ) => sidebarStates(JSON.stringify([environmentId, links.map(detailRef), mode])),
     /** Marks a detail atom so its next read skips the server's shared copy of the issue. */
     oweDetailRefresh: owe,
     /** Older comments past the cursor the detail handed over; the panel prepends what arrives. */
