@@ -251,12 +251,12 @@ function HostRow({
   return (
     <section className="space-y-1.5 py-2">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <h3 className="inline-flex items-center gap-1.5 text-xs font-medium">
+        <h3 className="inline-flex items-baseline gap-1.5 text-xs font-medium">
           {stats ? (
             <EnvironmentMachineIcon
               aria-hidden
               kind={machine}
-              className="size-3.5 text-icon-muted"
+              className="size-3.5 self-center text-icon-muted"
             />
           ) : null}
           {stats ? (
@@ -278,12 +278,30 @@ function HostRow({
         ) : snapshot !== null ? (
           <p className="text-2xs text-muted-foreground">
             {gt`Mem ${{ used: ((snapshot.totalMemoryBytes - snapshot.availableMemoryBytes) / 1024 ** 3).toFixed(1) }}/${{ total: (snapshot.totalMemoryBytes / 1024 ** 3).toFixed(1) }} GB`}
-            {snapshot.cpuUtilization === null
-              ? null
-              : gt` · ${{ busy: Math.round(snapshot.cpuUtilization * 100) }}% CPU`}
-            {snapshot.cpuLoadAverage === undefined
-              ? null
-              : gt` · Load ${{ loadOne: snapshot.cpuLoadAverage.oneMinute?.toFixed(2) ?? "–" }} / ${{ loadFive: snapshot.cpuLoadAverage.fiveMinutes.toFixed(2) }} / ${{ loadFifteen: snapshot.cpuLoadAverage.fifteenMinutes.toFixed(2) }}`}
+            {snapshot.cpuUtilization === null ? null : (
+              <>
+                {" · "}
+                <span className="text-foreground">
+                  {Math.round(snapshot.cpuUtilization * 100)}%
+                </span>{" "}
+                {gt`CPU`}
+              </>
+            )}
+            {snapshot.cpuLoadAverage === undefined ? null : (
+              <>
+                {" · "}
+                {gt`Load`}{" "}
+                <span className="text-foreground">
+                  {snapshot.cpuLoadAverage.oneMinute?.toFixed(2) ?? "–"}
+                </span>
+                {" / "}
+                <span className="text-foreground">
+                  {snapshot.cpuLoadAverage.fiveMinutes.toFixed(2)}
+                </span>
+                {" / "}
+                {snapshot.cpuLoadAverage.fifteenMinutes.toFixed(2)}
+              </>
+            )}
             {snapshot.diskFreeBytes == null
               ? null
               : gt` · ${{ free: formatBytes(snapshot.diskFreeBytes) }} disk free`}
