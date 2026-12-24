@@ -1495,7 +1495,11 @@ fn build_fleet(ver: &str, upstream: &str) -> Result<PathBuf> {
         let unpack = builds.join(format!("upstream-{platform}"));
         fs::create_dir(&unpack)?;
         run("tar", &["-xf", s(&builds.join(name)), "-C", s(&unpack)])?;
-        let content = unpack.join(format!("t3-{base_version}-{platform}"));
+        // Upstream names the archive's one folder differently per platform.
+        let content = fs::read_dir(&unpack)?
+            .next()
+            .ok_or("The runtime archive is empty")??
+            .path();
         fs::copy(builds.join(format!("t3-{platform}")), content.join("t3"))?;
         let monitor = if *platform == "darwin-arm64" {
             app.join("Contents/Resources/resource-monitor/t3-resource-monitor")
