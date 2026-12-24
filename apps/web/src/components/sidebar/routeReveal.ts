@@ -32,6 +32,11 @@ function pendingSidebarRouteReveal(
   return reveal.pendingKey;
 }
 
+// Makes the open thread scroll into view again, also when the route does not change.
+export function repeatSidebarRouteReveal(reveal: SidebarRouteReveal): void {
+  reveal.observedKey = null;
+}
+
 function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
   reveal.pendingKey = null;
 }

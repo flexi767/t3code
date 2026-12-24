@@ -59,7 +59,7 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
   };
 }
 
-it("keeps the search query and results after opening a result", async () => {
+it("returns to the thread list after opening a result", async () => {
   const { app, router, search, results } = await openSearchApp();
   await using _app = app;
   await userEvent.fill(search, "search-");
@@ -69,8 +69,8 @@ it("keeps the search query and results after opening a result", async () => {
   await vi.waitFor(() => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`);
   });
-  await expect.element(search).toHaveValue("search-");
-  await expect.element(results.getByRole("option")).toHaveLength(2);
+  await expect.element(search).toHaveValue("");
+  await expect.element(results).not.toBeInTheDocument();
 
   // The mounted second row moves up, and a click on it must use its new place and query.
   await userEvent.fill(search, "search-second");
