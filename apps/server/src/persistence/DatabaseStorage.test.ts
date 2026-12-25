@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -127,6 +128,61 @@ it.effect("stops shrinking while the WAL is over its limit, then carries on", ()
       ),
     );
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("maintenance purges long-dead auth sessions in batches and keeps the rest", () =>
+  Effect.gen(function* () {
+    const now = Date.parse("2026-06-01T00:00:00.000Z");
+    yield* TestClock.setTime(now);
+    const at = (days: number) => DateTime.formatIso(DateTime.makeUnsafe(now + days * 86_400_000));
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const insert = (
+        id: string,
+        expiresAt: string,
+        revokedAt: string | null = null,
+        proofKey: string | null = null,
+      ) => sql`
+        INSERT INTO auth_sessions
+          (session_id, subject, scopes, method, issued_at, expires_at, revoked_at, proof_key_thumbprint)
+        VALUES
+          (${id}, 'test', '[]', 'bearer-access-token', ${at(-60)}, ${expiresAt}, ${revokedAt}, ${proofKey})
+      `;
+      // More than two batches.
+      yield* sql`
+        WITH RECURSIVE dead(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM dead WHERE n < 1200)
+        INSERT INTO auth_sessions
+          (session_id, subject, scopes, method, issued_at, expires_at, revoked_at)
+        SELECT 'dead-' || n, 'test', '[]', 'bearer-access-token', ${at(-60)}, ${at(30)}, ${at(-8)}
+        FROM dead
+      `;
+      yield* insert("expired-old", at(-8));
+      yield* insert("expired-old-key", at(-8), null, "gone");
+      yield* insert("live", at(30));
+      yield* insert("revoked-recently", at(30), at(-6));
+      yield* insert("expired-recently", at(-6));
+      yield* insert("renewed-from", at(-8), null, "active");
+      yield* insert("renewed-to", at(30), null, "active");
+      yield* insert("dev-auth-revoked", at(30), at(-8));
+
+      yield* TestClock.adjust("1 minute");
+
+      const kept = yield* sql<{ readonly session_id: string }>`
+        SELECT session_id FROM auth_sessions ORDER BY session_id
+      `;
+      assert.deepEqual(
+        kept.map((row) => row.session_id),
+        [
+          "dev-auth-revoked",
+          "expired-recently",
+          "live",
+          "renewed-from",
+          "renewed-to",
+          "revoked-recently",
+        ],
+      );
+    }).pipe(Effect.provide(storageLayer(false)));
+  }),
 );
 
 // NONE is a database from before automatic shrinking, which the repair converts.

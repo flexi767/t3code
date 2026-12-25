@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts/settings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -22,6 +23,7 @@ import { resolveHostCliCommand } from "../cli/invocation.ts";
 import * as ServerConfig from "../config.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as AuthSessions from "./AuthSessions.ts";
 import * as DatabaseMaintenance from "./DatabaseMaintenance.ts";
 import { WAL_SIZE_LIMIT_BYTES } from "./Sqlite.ts";
 import { forkParked } from "../serverActivation.ts";
@@ -35,6 +37,10 @@ const RECLAIM_REST_FACTOR = 3;
 const COMPACTION_INTERVAL = Duration.hours(6);
 // Below this, old steps cost too little to delete.
 const MIN_BYTES_TO_PRUNE_STEPS = 1024 ** 3;
+// Dead sessions are only rejected; the grace period leaves recent ones to look into.
+const DEAD_SESSION_RETENTION = Duration.days(7);
+// Small enough that a foreground write never waits long behind one delete.
+const DEAD_SESSION_BATCH_SIZE = 100;
 const NO_STEPS_PRUNED = { deletedStepCount: 0, expiredOutputCount: 0, deletedNodeCount: 0 };
 
 export class DatabaseStorage extends Context.Service<
@@ -60,6 +66,7 @@ const formatGiB = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const maintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
+  const authSessions = yield* AuthSessions.AuthSessionRepository;
   const settings = yield* ServerSettings.ServerSettingsService;
   const config = yield* ServerConfig.ServerConfig;
   const fs = yield* FileSystem.FileSystem;
@@ -205,15 +212,39 @@ const make = Effect.gen(function* () {
   // so restarting does not trigger another scan before the six-hour interval.
   // Versioned: a stamp from before passes purged deleted threads must not delay the first purge.
   const compactedAtPath = path.join(path.dirname(config.dbPath), "compacted-at-v2");
-  const compact = Effect.gen(function* () {
+  const throttle = Effect.gen(function* () {
     let sliceStarted = yield* Clock.monotonicTimeNanos;
-    const betweenPages = Effect.gen(function* () {
+    return Effect.gen(function* () {
       const elapsed = (yield* Clock.monotonicTimeNanos) - sliceStarted;
       if (elapsed < 25_000_000n) return;
       // Keep background maintenance at 10% duty, including pages that exceed the budget.
       yield* Effect.sleep((Number(elapsed) / 1_000_000) * 9);
       sliceStarted = yield* Clock.monotonicTimeNanos;
     });
+  });
+  const purgeDeadSessions = Effect.gen(function* () {
+    const betweenBatches = yield* throttle;
+    const now = yield* DateTime.now;
+    const deadBefore = DateTime.subtract(now, {
+      milliseconds: Duration.toMillis(DEAD_SESSION_RETENTION),
+    });
+    const input = { now, deadBefore, limit: DEAD_SESSION_BATCH_SIZE };
+    let deletedSessionCount = 0;
+    let batch: number;
+    do {
+      batch = yield* authSessions.purgeDead(input);
+      deletedSessionCount += batch;
+      yield* betweenBatches;
+    } while (batch === DEAD_SESSION_BATCH_SIZE);
+    if (deletedSessionCount > 0) {
+      yield* Effect.logInfo("Purged dead auth sessions", { deletedSessionCount });
+    }
+  }).pipe(Effect.catch((cause) => Effect.logWarning("Auth session purge failed", { cause })));
+
+  const compact = Effect.gen(function* () {
+    // Separate from history compaction, so a failure in one does not skip the other.
+    yield* purgeDeadSessions;
+    const betweenPages = yield* throttle;
     const events = yield* maintenance.pruneEventStore(betweenPages);
     const { databaseBytes, reclaimableBytes } = yield* readPages;
     const steps = yield* Effect.scoped(
@@ -340,4 +371,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(DatabaseStorage, make);
+export const layer = Layer.effect(DatabaseStorage, make).pipe(Layer.provide(AuthSessions.layer));
