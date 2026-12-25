@@ -38,7 +38,7 @@ const COMPACTION_INTERVAL = Duration.hours(6);
 // Below this, old steps cost too little to delete.
 const MIN_BYTES_TO_PRUNE_STEPS = 1024 ** 3;
 // Dead sessions are only rejected; the grace period leaves recent ones to look into.
-const DEAD_SESSION_RETENTION = Duration.days(7);
+const DEAD_SESSION_RETENTION = Duration.days(1);
 // Small enough that a foreground write never waits long behind one delete.
 const DEAD_SESSION_BATCH_SIZE = 100;
 const NO_STEPS_PRUNED = { deletedStepCount: 0, expiredOutputCount: 0, deletedNodeCount: 0 };

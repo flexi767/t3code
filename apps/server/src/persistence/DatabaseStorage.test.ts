@@ -153,17 +153,17 @@ it.effect("maintenance purges long-dead auth sessions in batches and keeps the r
         WITH RECURSIVE dead(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM dead WHERE n < 1200)
         INSERT INTO auth_sessions
           (session_id, subject, scopes, method, issued_at, expires_at, revoked_at)
-        SELECT 'dead-' || n, 'test', '[]', 'bearer-access-token', ${at(-60)}, ${at(30)}, ${at(-8)}
+        SELECT 'dead-' || n, 'test', '[]', 'bearer-access-token', ${at(-60)}, ${at(30)}, ${at(-2)}
         FROM dead
       `;
-      yield* insert("expired-old", at(-8));
-      yield* insert("expired-old-key", at(-8), null, "gone");
+      yield* insert("expired-old", at(-2));
+      yield* insert("expired-old-key", at(-2), null, "gone");
       yield* insert("live", at(30));
-      yield* insert("revoked-recently", at(30), at(-6));
-      yield* insert("expired-recently", at(-6));
-      yield* insert("renewed-from", at(-8), null, "active");
+      yield* insert("revoked-recently", at(30), at(-0.5));
+      yield* insert("expired-recently", at(-0.5));
+      yield* insert("renewed-from", at(-2), null, "active");
       yield* insert("renewed-to", at(30), null, "active");
-      yield* insert("dev-auth-revoked", at(30), at(-8));
+      yield* insert("dev-auth-revoked", at(30), at(-2));
 
       yield* TestClock.adjust("1 minute");
 
