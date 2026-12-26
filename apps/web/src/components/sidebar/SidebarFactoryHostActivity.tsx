@@ -493,6 +493,51 @@ export function FactoryHostActivityRows({
   );
 }
 
+function LandingNow({ activity }: { activity: FactoryHostActivity }) {
+  const gt = useGT();
+  const messages = useMessages();
+  const now = useNowSecond();
+  const hosts = (activity.fleet?.hosts ?? []).filter(({ agents }) => agents !== 0);
+  const running = activity.running ?? [];
+  const failure = activity.failures.toSorted((a, b) => b.at.localeCompare(a.at))[0];
+  return (
+    <div className="space-y-0.5">
+      <p>
+        <T>Runners</T> · {hosts.reduce((total, { agents }) => total + (agents ?? 0), 0)}
+        {hosts.map((h) => ` · ${h.host} ${h.agents ?? "…"}/${h.maxRuns ?? "…"}`)}
+      </p>
+      {running.map(({ kind, host, project, issue, startedAt }) => (
+        <p key={`${kind}:${host}:${project}:${issue}:${startedAt}`}>
+          {kind === "verify" ? gt`Verify running` : gt`Landing running`} ·{" "}
+          {[targetLabel(project, issue), host].filter(Boolean).join(" · ")} ·{" "}
+          <QueueAge since={startedAt} />
+        </p>
+      ))}
+      {failure ? (
+        <p>
+          <a
+            className="text-destructive hover:underline"
+            href={failureUrl(failure)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {failure.kind === "verify" ? gt`Failed verify` : gt`Failed landing`}
+          </a>{" "}
+          ·{" "}
+          {[targetLabel(failure.project, failure.issue), failure.host].filter(Boolean).join(" · ")}{" "}
+          ·{" "}
+          {gt`${{
+            age: formatDuration(Math.max(0, now - Date.parse(failure.at)), messages),
+          }} ago`}
+          {failure.durationMs === undefined
+            ? null
+            : ` · ${gt`took ${{ duration: formatDuration(failure.durationMs, messages) }}`}`}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export function FleetPanels({
   placement,
   activity,
@@ -558,6 +603,7 @@ export function FleetPanels({
         <p>
           <T>Last hour</T> · {fleet.landed} <T>landed</T> · {fleet.failed} <T>failed</T>
         </p>
+        <LandingNow activity={activity} />
         <p className="text-muted-foreground">
           <T>Wait estimates use the last hour’s pace after three successful landings.</T>
         </p>

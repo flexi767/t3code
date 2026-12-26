@@ -580,6 +580,9 @@ describe("SidebarHostStats", () => {
     await expect.element(popup.getByText(/Behind caria #50 .*Estimated wait 10m/)).toBeVisible();
     await expect.element(popup.getByText("Waiting for a slot")).toBeVisible();
     await expect.element(popup.getByText("sf #54 · s · 1m 30s")).toBeVisible();
+    await expect.element(popup.getByText("Runners · 2 · r 2/5")).toBeVisible();
+    await expect.element(popup.getByText(/^Landing running · caria #52 · r · /)).toBeVisible();
+    await expect.element(popup.getByText(/ ago( · took .*)?$/)).toBeVisible();
     await userEvent.click(popup.getByRole("tab", { name: "Hosts" }));
     // The landing runs on R; its worker's thread is on S.
     const crossHostRow = popup.getByRole("listitem").filter({
