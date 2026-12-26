@@ -1340,6 +1340,9 @@ export const FactoryHostActivity = Schema.Struct({
       landed: NonNegativeInt,
       failed: NonNegativeInt,
       linksAvailable: Schema.Boolean,
+      mainRed: Schema.optionalKey(
+        Schema.Array(Schema.Struct({ project: TrimmedNonEmptyString, since: IsoDateTime })),
+      ),
       hosts: Schema.Array(
         Schema.Struct({
           host: TrimmedNonEmptyString,
@@ -1356,6 +1359,8 @@ export const FactoryHostActivity = Schema.Struct({
           name: TrimmedNonEmptyString,
           depth: FleetCount,
           completed: NonNegativeInt,
+          window: Schema.optionalKey(NonNegativeInt),
+          lastBatch: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
           entries: Schema.Array(
             Schema.Struct({
               position: NonNegativeInt,

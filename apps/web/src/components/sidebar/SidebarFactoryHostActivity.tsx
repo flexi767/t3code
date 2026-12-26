@@ -538,6 +538,16 @@ function LandingNow({ activity }: { activity: FactoryHostActivity }) {
   );
 }
 
+export function MainRed({ activity }: { activity: FactoryHostActivity | null }) {
+  const gt = useGT();
+  const now = useNowSecond();
+  return activity?.fleet?.mainRed?.map(({ project, since }) => (
+    <span key={project} className="text-xs font-semibold text-destructive">
+      {gt`${{ project }} main red ${{ minutes: Math.max(0, Math.floor((now - Date.parse(since)) / 60_000)) }} min`}
+    </span>
+  ));
+}
+
 export function FleetPanels({
   placement,
   activity,
@@ -612,6 +622,17 @@ export function FleetPanels({
             <h3 className="font-semibold">
               {q.name} · {q.depth ?? "…"}
             </h3>
+            {q.window === undefined ? null : (
+              <p className="text-muted-foreground">
+                <T>Batch size</T> {q.window}
+                {q.lastBatch == null ? null : (
+                  <>
+                    {" "}
+                    · <T>Last batch</T> {q.lastBatch}
+                  </>
+                )}
+              </p>
+            )}
             {q.entries.map((e) => (
               <div key={e.position} className="py-1">
                 #{e.position} · {targetLabel(e.project, e.issue)} · {e.host ?? "…"} · {e.state} ·{" "}

@@ -50,6 +50,7 @@ import {
   FactoryHostActivityRows,
   LandingQueues,
   FleetPanels,
+  MainRed,
   type FactoryHostControls,
   FactoryHostControlsRow,
   useFactoryHostActivity,
@@ -424,6 +425,7 @@ export function FleetHostRows({
         </Tabs.List>
       ) : null}
       <HostQuotaSummary />
+      <MainRed activity={factoryActivity} />
       <div className="ms-auto max-w-[35%] shrink-0 wrap-anywhere">
         <GuardNotice expanded />
       </div>
