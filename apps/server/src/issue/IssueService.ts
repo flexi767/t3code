@@ -108,9 +108,10 @@ class CachedRead<A, E = never> implements Equal.Equal {
 }
 
 /** One issue as one tracker account sees it; the host's credential is the server's own. */
-function detailCacheKey(project: ProjectTrackerBinding, key: string): string {
+function detailCacheKey(project: ProjectTrackerBinding, key: string, brief = false): string {
   return [project.tracker, project.host, project.accountId ?? "", project.scope, key]
     .map((part) => part.toLowerCase())
+    .concat(brief ? "brief" : [])
     .join(" ");
 }
 
@@ -242,7 +243,10 @@ export class IssueService extends Context.Service<
     readonly summaries: (
       input: IssueSummariesInput,
     ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
-    readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
+    /** A `brief` detail may lack reactions, events and permissions, for a faster answer. */
+    readonly detail: (
+      input: IssueDetailInput & { readonly brief?: boolean },
+    ) => Effect.Effect<IssueDetail, IssueError>;
     /** One state for all the issues a thread links, kept far longer than a detail. */
     readonly linkedState: (
       input: IssueLinkedStateInput,
@@ -311,7 +315,15 @@ const make = Effect.gen(function* () {
   });
   /** After a write, the next read must see it. */
   const invalidateDetail = (project: ProjectTrackerBinding, key: string) =>
-    Cache.invalidate(details, new CachedRead(detailCacheKey(project, key), Effect.never));
+    Effect.forEach(
+      [false, true],
+      (brief) =>
+        Cache.invalidate(
+          details,
+          new CachedRead(detailCacheKey(project, key, brief), Effect.never),
+        ),
+      { discard: true },
+    );
 
   const readState = Effect.fnUntraced(function* (project: SupportedProject, key: string) {
     const target = {
@@ -796,25 +808,30 @@ const make = Effect.gen(function* () {
       Effect.tap((project) =>
         input.refresh === true ? invalidateDetail(project, input.key) : Effect.void,
       ),
-      Effect.flatMap((project) =>
-        Cache.get(
-          details,
+      Effect.flatMap((project) => {
+        const read = (brief: boolean) =>
           new CachedRead(
-            detailCacheKey(project, input.key),
+            detailCacheKey(project, input.key, brief),
             project.api
               .getIssue({
                 cwd: project.project.workspaceRoot,
                 host: project.host,
                 scope: project.scope,
                 key: input.key,
+                brief,
               })
               .pipe(
                 Effect.tap(({ state }) => keepState(project, input.key, state)),
                 Effect.mapError(toIssueError("detail")),
               ),
-          ),
-        ).pipe(Effect.map((issue) => toDetail(project, issue))),
-      ),
+          );
+        const whole = read(false);
+        // A whole detail already here serves a brief one too.
+        return (input.brief === true ? Cache.has(details, whole) : Effect.succeed(true)).pipe(
+          Effect.flatMap((useWhole) => Cache.get(details, useWhole ? whole : read(true))),
+          Effect.map((issue) => toDetail(project, issue)),
+        );
+      }),
     );
 
   const linkedState: IssueService["Service"]["linkedState"] = Effect.fnUntraced(function* (input) {

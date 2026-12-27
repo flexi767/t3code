@@ -9,15 +9,13 @@ export const cursorClient = defineProviderClient({
   modelFamilies: ["Grok "],
   acpRegistryAgentIds: ["cursor", "grok-build"],
   settingsSchema: CursorSettings,
-  environmentFields: [
-    {
-      name: "CURSOR_API_KEY",
-      label: "Grok Build API key",
-      description: "Optional. Overrides browser sign-in for this provider.",
-      placeholder: "Paste API key",
-      sensitive: true,
-    },
-  ],
+  signInKey: {
+    name: "CURSOR_API_KEY",
+    label: "API key",
+    placeholder: "Paste API key",
+    action: "Use API key",
+    choice: "Sign in, or use an API key.",
+  },
   icon: {
     // The Grok mark.
     viewBox: "0 0 24 24",
