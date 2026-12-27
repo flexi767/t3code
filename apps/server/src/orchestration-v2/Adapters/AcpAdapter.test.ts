@@ -840,6 +840,78 @@ describe("AcpAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    { ending: "the agent recovers", failures: 2, stop: false, resends: 2, status: "completed" },
+    { ending: "retries run out", failures: 9, stop: false, resends: 3, status: "failed" },
+    {
+      ending: "the user stops the wait",
+      failures: 9,
+      stop: true,
+      resends: 0,
+      status: "interrupted",
+    },
+  ])("backs off between resends until $ending", ({ failures, stop, resends, status }) =>
+    Effect.gen(function* () {
+      const capacity = {
+        class: "provider_error",
+        message: "No capacity available.",
+        code: "UNAVAILABLE",
+        retryable: true,
+      } as const;
+      const prompts = yield* Queue.unbounded<string>();
+      let checks = 0;
+      const acp = yield* openAcpHarness({
+        flavor: {
+          steersWithPrompt: () => true,
+          restartRuntimeAfterInterrupt: true,
+          watchPromptOutcome: () =>
+            Effect.sync(() => {
+              const outcome =
+                ++checks > failures
+                  ? undefined
+                  : {
+                      failure: capacity,
+                      threadDisposition: "reusable" as const,
+                      resumeWith: "continue",
+                      resumeLimit: 3,
+                    };
+              return () => Effect.succeed(outcome);
+            }),
+        },
+        runtime: {
+          onPrompt: (payload) =>
+            Queue.offer(prompts, promptText(payload)).pipe(Effect.as(END_TURN)),
+        },
+      });
+      const turn = yield* acp.thread.startTurn("turn 1");
+      yield* Queue.take(prompts);
+      yield* acp.harness.awaitEventOf(
+        "turn_item.updated",
+        ({ turnItem }) => turnItem.type === "error" && turnItem.retry?.attempt === 1,
+      );
+      if (stop) {
+        yield* turn.interrupt();
+      } else {
+        yield* TestClock.adjust("1 second");
+        assert.equal(yield* Queue.size(prompts), 0, "the first resend waits");
+        for (let resend = 1; resend <= resends; resend += 1) {
+          yield* TestClock.adjust("30 seconds");
+          assert.equal(yield* Queue.take(prompts), "continue");
+          if (resend < resends)
+            yield* acp.harness.awaitEventOf(
+              "turn_item.updated",
+              ({ turnItem }) => turnItem.type === "error" && turnItem.retry?.attempt === resend + 1,
+            );
+        }
+      }
+      const terminal = yield* turn.awaitTerminal();
+      assert.equal(terminal.status, status);
+      if (status === "failed") assert.deepEqual(terminal.failure, capacity);
+      yield* TestClock.adjust("2 minutes");
+      assert.equal(yield* Queue.size(prompts), 0, "nothing is sent after the turn ends");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect(
     "fails the turn on an ACP v2 idle error with details, settles its open tool, and accepts the next prompt",
     () =>
@@ -1272,7 +1344,9 @@ describe("AcpAdapter", () => {
         testHooks: agentExits
           ? {
               afterPromptCallback: () =>
-                ctrlRef ? ctrlRef.terminate(acpTransportError("agent exited")) : Effect.void,
+                ctrlRef
+                  ? ctrlRef.terminate(new EffectAcpErrors.AcpProcessExitedError({ code: 0 }))
+                  : Effect.void,
             }
           : undefined,
         runtime: {
@@ -1293,6 +1367,7 @@ describe("AcpAdapter", () => {
       const terminal = yield* turn.awaitTerminal();
       assert.equal(terminal.status, agentExits ? "failed" : "cancelled");
       assert.equal(terminal.failure?.class, agentExits ? "transport_error" : undefined);
+      if (agentExits) assert.include(terminal.failure?.message, "process exited with code 0");
       const statuses = acp
         .items()
         .flatMap((i) => (i.nativeItemRef?.nativeId === "orphaned-tool" ? [i.status] : []));

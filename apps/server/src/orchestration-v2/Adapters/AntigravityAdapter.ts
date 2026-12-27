@@ -207,6 +207,10 @@ export function makeAntigravityAcpAdapterFlavor(
               "log",
               `acp-server-t3-${yield* options.random.uuidV4()}.log`,
             );
+      const diagnoseExit = (error: EffectAcpErrors.AcpProcessExitedError) =>
+        diagnoseAntigravityExit(error, profileMcpLogFile).pipe(
+          Effect.provideService(FileSystem.FileSystem, options.fileSystem),
+        );
       let profileMcpChecked = false;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
       const runtime = yield* options
@@ -215,6 +219,11 @@ export function makeAntigravityAcpAdapterFlavor(
           options.makeRuntime({
             ...input,
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
+            onTermination: (error) =>
+              (error._tag === "AcpProcessExitedError"
+                ? diagnoseExit(error)
+                : Effect.succeed(error)
+              ).pipe(Effect.flatMap(input.onTermination)),
             clientFileReads: true,
             sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
             eagerMcpServers: ["t3-code"],
@@ -224,10 +233,7 @@ export function makeAntigravityAcpAdapterFlavor(
       const prompt: typeof runtime.prompt = (...args) =>
         runtime.prompt(...args).pipe(
           Effect.catchTags({
-            AcpProcessExitedError: (error) =>
-              diagnoseAntigravityExit(error, profileMcpLogFile).pipe(
-                Effect.provideService(FileSystem.FileSystem, options.fileSystem),
-              ),
+            AcpProcessExitedError: (error) => diagnoseExit(error).pipe(Effect.flatMap(Effect.fail)),
           }),
         );
       // Repair keeps state across updates, so each runtime must have one session-update handler.

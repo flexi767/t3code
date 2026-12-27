@@ -323,6 +323,28 @@ describe("watchAntigravityPromptOutcome", () => {
           retryable: true,
         },
       );
+      // "X" is the protobuf length byte, which must not join the status name.
+      const capacity = Buffer.from(
+        "\u0012XUNAVAILABLE (code 503): No capacity available for model gemini-4-neon-high on the server",
+      );
+      for (const steps of [
+        [[USER_INPUT, input]],
+        [
+          [USER_INPUT, input],
+          [PLANNER_RESPONSE, reply],
+        ],
+      ] as const) {
+        assert.deepEqual(yield* turn([...steps, [ERROR_MESSAGE, capacity]]), {
+          ...reusable({
+            class: "provider_error",
+            message: "No capacity available for model gemini-4-neon-high on the server",
+            code: "UNAVAILABLE",
+            retryable: true,
+          }),
+          resumeWith: "continue",
+          resumeLimit: 5,
+        });
+      }
       // A gateway can return the HTTP code as the status. "D" is the protobuf length byte.
       assert.deepEqual(
         yield* turn([

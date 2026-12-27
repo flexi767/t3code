@@ -1877,6 +1877,52 @@ describe("AntigravityAdapter work after the prompt ends", () => {
     }).pipe(Effect.provide(layerSession)),
   );
 
+  it.effect.each([{ held: true }, { held: false }])(
+    "names the signal that stopped agy with exit code 0 (command still running: $held)",
+    ({ held }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const exit = new EffectAcpErrors.AcpProcessExitedError({ code: 0 });
+        const agy = yield* openAgyHarness({
+          profileDirectory: yield* fs.makeTempDirectoryScoped(),
+          runtime: (_, { profileMcpLogFile }) => ({
+            onPrompt: (_payload, _options, ctrl) =>
+              Effect.gen(function* () {
+                yield* fs
+                  .makeDirectory(path.dirname(profileMcpLogFile!), { recursive: true })
+                  .pipe(Effect.orDie);
+                yield* fs
+                  .writeFileString(
+                    profileMcpLogFile!,
+                    "I1227 06:36:46.197628      36 serve.go:74] Received signal terminated, shutting down\n",
+                  )
+                  .pipe(Effect.orDie);
+                if (!held) return yield* exit;
+                yield* ctrl.emitSessionUpdate({
+                  sessionUpdate: "tool_call",
+                  toolCallId: "call_wait",
+                  kind: "execute",
+                  title: "sleep 600",
+                  status: "in_progress",
+                  rawInput: { CommandLine: "sleep 600", WaitMsBeforeAsync: 10000 },
+                });
+                return END_TURN;
+              }),
+          }),
+        });
+        const turn = yield* agy.thread.startTurn("wait");
+        if (held) {
+          yield* Queue.take(agy.promptSettledWithBackgroundWork);
+          yield* agy.controller().terminate(exit);
+        }
+        assert.include(
+          (yield* turn.awaitTerminal()).failure?.message,
+          "exited after signal SIGTERM",
+        );
+      }).pipe(Effect.provide(layerSession)),
+  );
+
   it.effect("keeps the run open while a command the agent waits for still runs", () =>
     Effect.gen(function* () {
       const agy = yield* openRunningCommand({ WaitMsBeforeAsync: 10000 });

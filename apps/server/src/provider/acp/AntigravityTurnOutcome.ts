@@ -32,8 +32,11 @@ const MAX_PLANNER_PAYLOAD_BYTES = 1024 * 1024;
 const API_ERROR =
   /Error (\d{3}), Message: ((?:(?!, Status: |Error \d{3}, Message: ).)+), Status: ([A-Z_]+|\d{3}[^,\n]*)/s;
 // Antigravity 1.5 writes "STATUS (code NNN): message". A gateway can use the HTTP code as STATUS.
-// The protobuf length byte before a numeric STATUS can itself be an ASCII letter.
-const STATUS_ERROR = /((?<![A-Z_])[A-Z_]+|\d{3}) \(code (\d{3})\): (\P{Cc}+)/u;
+// The protobuf length byte before STATUS can itself be an ASCII letter, so only gRPC's names count.
+const STATUS_ERROR =
+  /(CANCELLED|UNKNOWN|INVALID_ARGUMENT|DEADLINE_EXCEEDED|NOT_FOUND|ALREADY_EXISTS|PERMISSION_DENIED|RESOURCE_EXHAUSTED|FAILED_PRECONDITION|ABORTED|OUT_OF_RANGE|UNIMPLEMENTED|INTERNAL|UNAVAILABLE|DATA_LOSS|UNAUTHENTICATED|\d{3}) \(code (\d{3})\): (\P{Cc}+)/u;
+// Capacity outages last seconds to minutes. "continue" repeats neither the prompt nor finished tools.
+const CAPACITY_RESUMES = 5;
 // Newer Antigravity builds attach the HTTP JSON body (pretty-printed or compact) to the error step.
 const ERROR_JSON_START = /\{\s*"error"\s*:/g;
 const decodeVerificationError = Schema.decodeUnknownOption(
@@ -311,6 +314,7 @@ function turnFailure(
       readonly failure: OrchestrationV2ProviderFailure;
       readonly threadDisposition: "reusable" | "broken";
       readonly resumeWith?: string;
+      readonly resumeLimit?: number;
     }
   | undefined {
   const errorText =
@@ -408,6 +412,7 @@ function turnFailure(
   const rateLimited = httpStatus === "429" || status === "RESOURCE_EXHAUSTED";
   // A 404 before the model answered is an unknown or unentitled model; after, a transient edge error.
   const transientNotFound = httpStatus === "404" && step?.reachedModel === true;
+  const overloaded = !rateLimited && ["502", "503", "504"].includes(httpStatus!);
   const failure = makeProviderFailure({
     class: rateLimited ? "usage_limit" : "provider_error",
     message: message!.trim(),
@@ -415,6 +420,14 @@ function turnFailure(
     retryable: rateLimited || transientNotFound || Number(httpStatus) >= 500,
     resetAt: resetAtFrom(text, now) ?? null,
   });
+  if (overloaded) {
+    return {
+      failure,
+      threadDisposition: "reusable",
+      resumeWith: "continue",
+      resumeLimit: CAPACITY_RESUMES,
+    };
+  }
   return transientNotFound
     ? { failure, threadDisposition: "reusable", resumeWith: "continue" }
     : reusable(failure);
