@@ -228,7 +228,9 @@ function QueueAge({ since }: { since: string }) {
   const messages = useMessages();
   const now = useNowSecond();
   return (
-    <time dateTime={since}>{formatDuration(Math.max(0, now - Date.parse(since)), messages)}</time>
+    <time className="whitespace-nowrap" dateTime={since}>
+      {formatDuration(Math.max(0, now - Date.parse(since)), messages)}
+    </time>
   );
 }
 
@@ -622,44 +624,61 @@ export function FleetPanels({
             <h3 className="font-semibold">
               {q.name} · {q.depth ?? "…"}
             </h3>
-            {q.window === undefined ? null : (
-              <p>
-                <T>Batch size</T> {q.window}
+            {q.batchLimit === undefined ? null : (
+              <p className="text-muted-foreground">
+                <T>Batch limit</T> {q.batchLimit}
               </p>
             )}
-            {q.entries.some((e) => e.state === "verifying") ? (
-              <p>
-                <T>Verifying together</T> ·{" "}
-                {q.entries
-                  .filter((e) => e.state === "verifying")
-                  .map((e) => targetLabel(e.project, e.issue))
-                  .join(", ")}
-              </p>
-            ) : null}
+            {q.entries.map((e) => {
+              const batch = q.entries.find((leader) => leader.batchPositions?.includes(e.position));
+              const verifying = e.verification;
+              return (
+                <div
+                  key={e.position}
+                  className={batch ? "border-s-2 border-s-info bg-info/10 py-1 ps-2" : "py-1"}
+                >
+                  {e.batchPositions ? (
+                    <p className="font-semibold">
+                      <T>Batch size</T> {e.batchPositions.length} ·{" "}
+                      {q.entries
+                        .filter((member) => e.batchPositions?.includes(member.position))
+                        .map((member) => targetLabel(member.project, member.issue))
+                        .join(", ")}
+                    </p>
+                  ) : null}
+                  #{e.position} · {targetLabel(e.project, e.issue)} ·{" "}
+                  {verifying?.host ?? e.host ?? "…"} ·{" "}
+                  {batch && batch !== e && e.state === "waiting" ? (
+                    <>
+                      <T>In batch</T> #{batch.position}
+                    </>
+                  ) : (
+                    e.state
+                  )}
+                  {verifying ? (
+                    <>
+                      {" "}
+                      <QueueAge since={verifying.startedAt} />
+                    </>
+                  ) : null}
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · <T>Time in queue</T> <QueueAge since={e.enteredAt} />
+                    {e.estimateMs === null || batch || e.state !== "waiting" ? null : (
+                      <>
+                        {" "}
+                        · <T>Estimated wait</T> {formatDuration(e.estimateMs, messages)}
+                      </>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
             {q.groups?.map((group) => (
-              <p key={group.at} className="text-muted-foreground">
+              <p key={group.at} className="mt-1 text-muted-foreground">
                 <T>Landed together</T> · <QueueAge since={group.at} /> ·{" "}
                 {group.issues.map((i) => targetLabel(i.project, i.issue)).join(", ")}
               </p>
-            ))}
-            {q.entries.map((e) => (
-              <div key={e.position} className="py-1">
-                #{e.position} · {targetLabel(e.project, e.issue)} · {e.host ?? "…"} · {e.state} ·{" "}
-                <QueueAge since={e.enteredAt} />
-                {e.position > 1 && q.entries[0] ? (
-                  <>
-                    {" "}
-                    · <T>Behind</T> {targetLabel(q.entries[0].project, q.entries[0].issue)} (
-                    {q.entries[0].state})
-                  </>
-                ) : null}
-                {e.estimateMs === null ? null : (
-                  <>
-                    {" "}
-                    · <T>Estimated wait</T> {formatDuration(e.estimateMs, messages)}
-                  </>
-                )}
-              </div>
             ))}
           </section>
         ))}

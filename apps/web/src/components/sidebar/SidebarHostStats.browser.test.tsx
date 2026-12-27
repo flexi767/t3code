@@ -163,6 +163,7 @@ const activity = {
         depth: 2,
         completed: 6,
         window: 2,
+        batchLimit: 4,
         groups: [
           {
             at: "2026-12-03T19:00:00Z",
@@ -177,6 +178,8 @@ const activity = {
             position: 1,
             project: "caria",
             issue: 50,
+            batchPositions: [1, 2],
+            verification: { startedAt: "2026-12-03T19:15:00Z", host: "m5" },
             host: "s",
             state: "verifying",
             enteredAt: "2026-12-03T19:05:00Z",
@@ -588,11 +591,17 @@ describe("SidebarHostStats", () => {
     await expect
       .element(popup.getByRole("link", { name: "Landing queue" }))
       .toHaveAttribute("href", "https://sf.topkoli.com/queue");
-    await expect.element(popup.getByText(/Behind caria #50 .*Estimated wait 10m/)).toBeVisible();
+    await expect.element(popup.getByText(/Behind caria/)).not.toBeInTheDocument();
+    await expect.element(popup.getByText(/Estimated wait 10m/)).not.toBeInTheDocument();
+    await expect
+      .element(popup.getByText(/m5 · verifying 2m 0s · Time in queue 12m 0s/))
+      .toBeVisible();
     await expect.element(popup.getByText("Waiting for a slot")).toBeVisible();
     await expect.element(popup.getByText("sf #54 · s · 1m 30s")).toBeVisible();
     await expect.element(popup.getByText(/caria main red \d+ min/)).toBeVisible();
-    await expect.element(popup.getByText("Batch size 2")).toBeVisible();
+    await expect.element(popup.getByText(/In batch #1/)).toBeVisible();
+    await expect.element(popup.getByText("Batch limit 4")).toBeVisible();
+    await expect.element(popup.getByText("Batch size 2 · caria #50, caria #52")).toBeVisible();
     await expect
       .element(popup.getByText(/^Landed together · .* · caria #48, caria #49$/))
       .toBeVisible();

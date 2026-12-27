@@ -1364,6 +1364,7 @@ export const FactoryHostActivity = Schema.Struct({
           depth: FleetCount,
           completed: NonNegativeInt,
           window: Schema.optionalKey(NonNegativeInt),
+          batchLimit: Schema.optionalKey(NonNegativeInt),
           groups: Schema.optionalKey(
             Schema.Array(
               Schema.Struct({
@@ -1383,6 +1384,10 @@ export const FactoryHostActivity = Schema.Struct({
               state: TrimmedNonEmptyString,
               enteredAt: IsoDateTime,
               estimateMs: FleetCount,
+              batchPositions: Schema.optionalKey(Schema.Array(NonNegativeInt)),
+              verification: Schema.optionalKey(
+                Schema.Struct({ startedAt: IsoDateTime, host: TrimmedNonEmptyString }),
+              ),
             }),
           ),
         }),
