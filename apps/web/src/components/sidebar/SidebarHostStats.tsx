@@ -530,7 +530,7 @@ function HostQuotaSummary() {
     (a, b) => (hostQuotaOrder.get(a.driver) ?? 3) - (hostQuotaOrder.get(b.driver) ?? 3),
   );
   return (
-    <div className="flex min-w-0 items-center gap-4 overflow-x-auto text-2xs whitespace-nowrap tabular-nums empty:hidden">
+    <div className="flex min-w-0 items-center gap-4 overflow-x-auto text-2xs whitespace-nowrap tabular-nums [scrollbar-width:none] empty:hidden [&::-webkit-scrollbar]:hidden">
       {pools.map((pool) => {
         const windows = displayLimitWindows(pool).filter(
           (window) => window.kind === "weekly" || window.kind === "monthly",
