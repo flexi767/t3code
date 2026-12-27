@@ -2350,31 +2350,44 @@ describe("AcpRegistryAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("keeps the reset time when an ACP agent rejects a prompt for exceeding quota", () =>
+  it.effect.each([
+    {
+      failure: "the reset time of an exceeded quota",
+      error: {
+        code: -32003,
+        message: "Weekly limit reached",
+        data: { resetsAt: "2026-10-09T09:00:00Z" },
+      },
+      expected: {
+        class: "usage_limit" as const,
+        code: "-32003",
+        message: "Weekly limit reached",
+        retryable: null,
+        resetAt: "2026-10-09T09:00:00.000Z",
+      },
+    },
+    ...["upstream connect error", { details: "upstream connect error" }].map((data) => ({
+      failure: `the reason behind an internal error sent as ${typeof data}`,
+      error: { code: -32603, message: "Internal error", data },
+      expected: {
+        class: "provider_error" as const,
+        code: "-32603",
+        message: "Internal error: upstream connect error",
+        retryable: null,
+      },
+    })),
+  ])("keeps $failure when an ACP agent rejects a prompt", ({ error, expected }) =>
     Effect.gen(function* () {
       const reg = yield* openRegistryHarness({
         settings: "test-agent",
         runtime: {
           initializeResult: defaultAcpInitializeResult({ protocolVersion: 1 }),
-          onPrompt: () =>
-            Effect.fail(
-              acpRequestError({
-                code: -32003,
-                message: "Weekly limit reached",
-                data: { resetsAt: "2026-10-09T09:00:00Z" },
-              }),
-            ),
+          onPrompt: () => Effect.fail(acpRequestError(error)),
         },
       });
       const { terminal } = yield* reg.thread.turn("test prompt");
       assert.equal(terminal.status, "failed");
-      assert.deepEqual(terminal.failure, {
-        class: "usage_limit",
-        code: "-32003",
-        message: "Weekly limit reached",
-        retryable: null,
-        resetAt: "2026-10-09T09:00:00.000Z",
-      });
+      assert.deepEqual(terminal.failure, expected);
     }).pipe(Effect.provide(layerTest)),
   );
 
