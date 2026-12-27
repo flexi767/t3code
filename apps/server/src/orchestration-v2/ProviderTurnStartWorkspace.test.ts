@@ -330,7 +330,8 @@ it.effect(
         path.join("project", "restore"),
         `${worktreesDir}/project/../../unmanaged`,
       ]) {
-        yield* restore.restore({ ...thread, worktreePath });
+        const refused = yield* Effect.flip(restore.restore({ ...thread, worktreePath }));
+        assert.strictEqual(refused._tag, "ProviderWorkspaceMissingError", worktreePath);
         assert.isFalse(yield* fs.exists(worktreePath), worktreePath);
       }
       const realManaged = path.join(baseDir, "real-worktrees");
@@ -357,7 +358,10 @@ it.effect("recreates missing Scratch folders only in the Scratch root", () =>
     const findRemovedWorktree = yield* WorktreeRestore.makeFindRemovedWorktree();
     assert.isTrue(Option.isNone(yield* findRemovedWorktree({ worktreePath, branch: "main" })));
     const outside = path.join(workspaceRoot, "notes");
-    yield* restore.restore({ ...thread, worktreePath: outside, branch: null });
+    const refused = yield* Effect.flip(
+      restore.restore({ ...thread, worktreePath: outside, branch: null }),
+    );
+    assert.strictEqual(refused._tag, "ProviderWorkspaceMissingError");
     assert.isFalse(yield* fs.exists(outside));
   }).pipe(Effect.provide(layerTest)),
 );

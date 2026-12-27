@@ -22,6 +22,7 @@ import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { scratchFolderRoot } from "../project/ManagedProjectFolders.ts";
 import { parseGitfileTarget } from "../project/worktreeContainer.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import { makeIsManagedWorktreePath } from "../worktreesDirectory.ts";
 import { isWithinRoot } from "./KnownWorkspaces.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
@@ -497,7 +498,10 @@ type RestoreError =
 export class ThreadWorktreeRestore extends Context.Service<
   ThreadWorktreeRestore,
   {
-    readonly restore: (thread: WorktreeThread) => Effect.Effect<void, RestoreError>;
+    /** Fails when the folder is still missing, as a turn started there would. */
+    readonly restore: (
+      thread: WorktreeThread,
+    ) => Effect.Effect<void, RestoreError | ProviderWorkspaceMissingError>;
     /** `restore` for a caller already holding the worktree's workspace lease. */
     readonly restoreLeased: (thread: WorktreeThread) => Effect.Effect<void, RestoreError>;
     /** Records that a recreated checkout still needs its setup. */
@@ -574,11 +578,22 @@ export const layerThreadWorktreeRestore = Layer.effect(
       Effect.uninterruptible,
     );
     return {
-      restore: Effect.fn("ThreadWorktreeRestore.restore")((thread: WorktreeThread) =>
-        thread.worktreePath === null
-          ? restoreLeased(thread)
-          : withWorkspaceLease(path.resolve(thread.worktreePath), restoreLeased(thread)),
-      ),
+      restore: Effect.fn("ThreadWorktreeRestore.restore")(function* (thread: WorktreeThread) {
+        const { worktreePath } = thread;
+        if (worktreePath === null) return yield* restoreLeased(thread);
+        yield* withWorkspaceLease(path.resolve(worktreePath), restoreLeased(thread));
+        // Paths outside the managed folder, also through a symlink, are left alone without an error.
+        const isDirectory = yield* fileSystem.stat(worktreePath).pipe(
+          Effect.map((stat) => stat.type === "Directory"),
+          Effect.catch((error) => Effect.succeed(error.reason._tag !== "NotFound")),
+        );
+        if (!isDirectory) {
+          return yield* new ProviderWorkspaceMissingError({
+            threadId: thread.id,
+            cwd: worktreePath,
+          });
+        }
+      }),
       restoreLeased,
       markSetupPending,
       pendingSetup: Effect.fn("ThreadWorktreeRestore.pendingSetup")(function* ({
