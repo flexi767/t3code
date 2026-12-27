@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 
+import { REUSABLE_DEV_SESSION_PREFIX } from "../auth/ReusableDevAuth.ts";
 import {
   type AuthSessionRepositoryError,
   PersistenceDecodeError,
@@ -109,6 +110,14 @@ export const SetAuthSessionLastConnectedAtInput = Schema.Struct({
 });
 export type SetAuthSessionLastConnectedAtInput = typeof SetAuthSessionLastConnectedAtInput.Type;
 
+export const PurgeDeadAuthSessionsInput = Schema.Struct({
+  now: Schema.DateTimeUtcFromString,
+  /** Only rows revoked or expired before this are deleted. */
+  deadBefore: Schema.DateTimeUtcFromString,
+  limit: Schema.Int,
+});
+export type PurgeDeadAuthSessionsInput = typeof PurgeDeadAuthSessionsInput.Type;
+
 export class AuthSessionRepository extends Context.Service<
   AuthSessionRepository,
   {
@@ -146,6 +155,10 @@ export class AuthSessionRepository extends Context.Service<
     readonly revokeByProofKey: (
       input: RevokeAuthSessionsByProofKeyInput,
     ) => Effect.Effect<ReadonlyArray<AuthSessionId>, AuthSessionRepositoryError>;
+    /** Deletes up to `limit` long-dead sessions and returns how many went. */
+    readonly purgeDead: (
+      input: PurgeDeadAuthSessionsInput,
+    ) => Effect.Effect<number, AuthSessionRepositoryError>;
   }
 >()("t3/persistence/AuthSessions/AuthSessionRepository") {}
 
@@ -421,6 +434,41 @@ export const make = Effect.gen(function* () {
       `,
   });
 
+  // Startup re-creates a missing reusable dev token row, so deleting a revoked one would undo it.
+  // A socket that renewed stays listed under, and checks, its expired sessions while the key lives.
+  const purgeDeadSessionRows = SqlSchema.findAll({
+    Request: PurgeDeadAuthSessionsInput,
+    Result: Schema.Struct({ sessionId: Schema.String }),
+    execute: ({ now, deadBefore, limit }) =>
+      sql`
+        DELETE FROM auth_sessions
+        WHERE rowid IN (
+          SELECT rowid
+          FROM auth_sessions
+          WHERE (
+              revoked_at < ${deadBefore}
+              OR (
+                revoked_at IS NULL
+                AND expires_at < ${deadBefore}
+                AND (
+                  proof_key_thumbprint IS NULL
+                  OR proof_key_thumbprint NOT IN (
+                    SELECT proof_key_thumbprint
+                    FROM auth_sessions
+                    WHERE revoked_at IS NULL
+                      AND expires_at > ${now}
+                      AND proof_key_thumbprint IS NOT NULL
+                  )
+                )
+              )
+            )
+            AND session_id NOT LIKE ${`${REUSABLE_DEV_SESSION_PREFIX}%`}
+          LIMIT ${limit}
+        )
+        RETURNING session_id AS "sessionId"
+      `,
+  });
+
   const create: AuthSessionRepository["Service"]["create"] = (input) =>
     createSessionRow(input).pipe(
       Effect.mapError(
@@ -592,6 +640,17 @@ export const make = Effect.gen(function* () {
       Effect.map((rows) => rows.map((row) => row.sessionId)),
     );
 
+  const purgeDead: AuthSessionRepository["Service"]["purgeDead"] = (input) =>
+    purgeDeadSessionRows(input).pipe(
+      Effect.mapError(
+        toPersistenceSqlOrDecodeError(
+          "AuthSessionRepository.purgeDead:query",
+          "AuthSessionRepository.purgeDead:decodeRows",
+        ),
+      ),
+      Effect.map((rows) => rows.length),
+    );
+
   return {
     create,
     createReplacingActive,
@@ -604,6 +663,7 @@ export const make = Effect.gen(function* () {
     setLastConnectedAt,
     getProofKeyThumbprint,
     revokeByProofKey,
+    purgeDead,
   } satisfies AuthSessionRepository["Service"];
 });
 
