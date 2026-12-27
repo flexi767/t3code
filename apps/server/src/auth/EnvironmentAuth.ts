@@ -645,6 +645,10 @@ export class EnvironmentAuth extends Context.Service<
     readonly revokeSession: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, ServerAuthInternalError>;
+    /** Ends a session no other process holds, such as one CLI command's, and leaves no row. */
+    readonly discardSession: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<void, ServerAuthInternalError>;
     readonly listClientSessions: (
       currentSessionId: AuthSessionId,
     ) => Effect.Effect<ReadonlyArray<AuthClientSession>, ServerAuthInternalError>;
@@ -1488,6 +1492,12 @@ export const make = Effect.gen(function* () {
       Effect.withSpan("EnvironmentAuth.revokeSession"),
     );
 
+  const discardSession: EnvironmentAuth["Service"]["discardSession"] = (sessionId) =>
+    sessions.discard(sessionId).pipe(
+      Effect.mapError((cause) => new ServerAuthSessionRevocationError({ cause })),
+      Effect.withSpan("EnvironmentAuth.discardSession"),
+    );
+
   const revokeOtherSessionsExcept = (sessionId: AuthSessionId) =>
     sessions.revokeAllExcept(sessionId).pipe(
       Effect.mapError((cause) => new ServerAuthOtherSessionsRevocationError({ cause })),
@@ -1859,6 +1869,7 @@ export const make = Effect.gen(function* () {
     issueSession,
     listSessions,
     revokeSession,
+    discardSession,
     listClientSessions,
     revokeClient,
     revokeClientSession,

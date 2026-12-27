@@ -477,6 +477,10 @@ export class SessionStore extends Context.Service<
     readonly revoke: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<boolean, SessionCredentialInternalError>;
+    /** Deletes a session only this process used, so it needs neither a record nor a notice. */
+    readonly discard: (
+      sessionId: AuthSessionId,
+    ) => Effect.Effect<void, SessionCredentialInternalError>;
     readonly revokeAllExcept: (
       sessionId: AuthSessionId,
     ) => Effect.Effect<number, SessionCredentialInternalError>;
@@ -1235,6 +1239,13 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const discard: SessionStore["Service"]["discard"] = Effect.fn("SessionStore.discard")(
+    (sessionId) =>
+      authSessions
+        .remove({ sessionId })
+        .pipe(Effect.mapError((cause) => new SessionRevocationError({ sessionId, cause }))),
+  );
+
   const proofKeyThumbprintOf: SessionStore["Service"]["proofKeyThumbprintOf"] = (sessionId) =>
     authSessions
       .getProofKeyThumbprint({ sessionId })
@@ -1387,6 +1398,7 @@ const make = Effect.gen(function* () {
       return Stream.fromPubSub(changesPubSub);
     },
     revoke,
+    discard,
     revokeAllExcept,
     proofKeyThumbprintOf,
     revokeByProofKey,

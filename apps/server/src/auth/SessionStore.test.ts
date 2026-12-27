@@ -410,6 +410,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("SessionStore.lay
     }).pipe(Effect.provide(layerSessionStore())),
   );
 
+  it.effect("refuses a discarded session's token and keeps no row of it", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionStore.SessionStore;
+      const sql = yield* SqlClient.SqlClient;
+      const kept = yield* sessions.issue({ subject: "cli", method: "bearer-access-token" });
+      const discarded = yield* sessions.issue({ subject: "cli", method: "bearer-access-token" });
+
+      yield* sessions.discard(discarded.sessionId);
+
+      expect((yield* Effect.flip(sessions.verify(discarded.token)))._tag).toBe(
+        "UnknownSessionTokenError",
+      );
+      expect(yield* sql`SELECT session_id AS "sessionId" FROM auth_sessions`).toEqual([
+        { sessionId: kept.sessionId },
+      ]);
+    }).pipe(Effect.provide(Layer.mergeAll(layerSessionStore(), SqlitePersistence.layerMemory))),
+  );
+
   it.effect("keeps the previous desktop session valid when replacement fails", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionStore.SessionStore;

@@ -261,7 +261,7 @@ const runUsage = Effect.fn("cli.usage")(
               ),
             );
           }),
-        (session) => auth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
+        (session) => auth.discardSession(session.sessionId).pipe(Effect.ignore({ log: true })),
       );
     }).pipe(
       Effect.provide(

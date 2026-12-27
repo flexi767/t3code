@@ -307,7 +307,7 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
         client: { deviceType: "bot" },
       }),
       (session) =>
-        environmentAuth.revokeSession(session.sessionId).pipe(Effect.ignore({ log: true })),
+        environmentAuth.discardSession(session.sessionId).pipe(Effect.ignore({ log: true })),
     );
     const connectSession = yield* ThreadToolSessionConnector;
     const session = yield* connectSession({

@@ -139,6 +139,9 @@ export class AuthSessionRepository extends Context.Service<
     readonly revoke: (
       input: RevokeAuthSessionInput,
     ) => Effect.Effect<boolean, AuthSessionRepositoryError>;
+    readonly remove: (
+      input: GetAuthSessionByIdInput,
+    ) => Effect.Effect<void, AuthSessionRepositoryError>;
     /** Moves a live session's expiry; false when it is revoked, expired, missing or past `onlyIfExpiresBy`. */
     readonly extend: (
       input: ExtendAuthSessionInput,
@@ -567,6 +570,19 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  const remove: AuthSessionRepository["Service"]["remove"] = ({ sessionId }) =>
+    sql`DELETE FROM auth_sessions WHERE session_id = ${sessionId}`.pipe(
+      Effect.mapError(
+        (cause) =>
+          new PersistenceSqlError({
+            operation: "AuthSessionRepository.remove:query",
+            correlation: { sessionId },
+            cause,
+          }),
+      ),
+      Effect.asVoid,
+    );
+
   const revoke: AuthSessionRepository["Service"]["revoke"] = (input) =>
     revokeSessionRows(input).pipe(
       Effect.mapError(
@@ -658,6 +674,7 @@ export const make = Effect.gen(function* () {
     getById,
     listActive,
     revoke,
+    remove,
     extend,
     revokeAllExcept,
     setLastConnectedAt,
