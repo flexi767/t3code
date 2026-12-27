@@ -288,7 +288,7 @@ it.effect("renews a missing peer session once and reuses its replacement", () =>
   }),
 );
 
-it.effect("bounds the session handshake, not a tool call that waits longer", () =>
+it.effect("bounds the session handshake, and a tool call that waits longer", () =>
   Effect.gen(function* () {
     const arrived = yield* Queue.unbounded<number>();
     const answer = yield* Deferred.make<void>();
@@ -298,8 +298,8 @@ it.effect("bounds the session handshake, not a tool call that waits longer", () 
         const index = requests++;
         yield* Queue.offer(arrived, index);
         // The first initialize, then the next initialized notification, never answer;
-        // the third session's tool call answers late.
-        if (index === 0 || index === 2) return yield* Effect.never;
+        // the third session's tool call answers late and its next one never.
+        if (index === 0 || index === 2 || index === 6) return yield* Effect.never;
         if (index === 5) yield* Deferred.await(answer);
         return HttpClientResponse.fromWeb(
           request,
@@ -327,6 +327,14 @@ it.effect("bounds the session handshake, not a tool call that waits longer", () 
     yield* TestClock.adjust(Duration.minutes(1));
     yield* Deferred.succeed(answer, undefined);
     expect(yield* Fiber.join(waiting)).toEqual({ modes: "approval-required/plan" });
+
+    const silent = yield* probe.pipe(Effect.flip, Effect.forkScoped);
+    yield* Queue.take(arrived);
+    yield* TestClock.adjust(Duration.minutes(2));
+    expect(yield* Fiber.join(silent)).toMatchObject({
+      code: "orchestration_error",
+      message: PeerMcpClient.transportFailure.replyTimedOut.message,
+    });
   }),
 );
 

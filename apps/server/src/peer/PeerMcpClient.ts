@@ -5,6 +5,7 @@ import type { PeerLinkError } from "@t3tools/contracts/peerLink";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -74,6 +75,8 @@ const decodeFailure = Schema.decodeUnknownOption(
 
 const NOTHING_SENT =
   "The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.";
+/** A dropped route can leave a request waiting for minutes; no tool there waits longer than 45 seconds. */
+const TOOL_CALL_TIMEOUT = Duration.minutes(2);
 const OUTCOME_UNKNOWN =
   "The call may still have run there. Retry a read once. Do not repeat a send or launch unless reading there shows it did not arrive; if you cannot tell, tell the user the outcome is unknown.";
 
@@ -98,6 +101,11 @@ export const transportFailure = {
   replyLost: new OrchestratorMcpFailure({
     code: "orchestration_error",
     message: `The connection to the linked environment dropped before its reply arrived. ${OUTCOME_UNKNOWN}`,
+  }),
+  /** The tool request left and the peer stayed silent. */
+  replyTimedOut: new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: `The linked environment did not answer within ${Duration.toSeconds(TOOL_CALL_TIMEOUT)} seconds. ${OUTCOME_UNKNOWN}`,
   }),
   /** A 5xx is mostly a tunnel or proxy speaking for a peer behind it, such as Cloudflare's 524. */
   gateway: (status: number, toolRequestSent: boolean) =>
@@ -235,7 +243,7 @@ const make = Effect.gen(function* () {
       }
       return sessionId;
     },
-    // Only the handshake is bounded: a forwarded tool call may wait for minutes.
+    // Bounded apart from the tool call, which may wait longer.
     (effect, { url }) =>
       effect.pipe(
         Effect.timeout(PeerLinks.probeTimeout(url)),
@@ -293,7 +301,7 @@ const make = Effect.gen(function* () {
             "mcp-session-id": sessionId,
             "mcp-protocol-version": PROTOCOL_VERSION,
           },
-        );
+        ).pipe(Effect.timeout(TOOL_CALL_TIMEOUT));
       const existing = (yield* Ref.get(sessions)).get(sessionKey);
       const sessionId = existing ?? (yield* openSession(resolved, limitHeader));
       // The initialized session outlives a tool request, including a long wait or cancellation.
@@ -325,7 +333,10 @@ const make = Effect.gen(function* () {
       }
       yield* recordLinkExpiry(resolved.link, response.headers);
       const body = yield* decodeToolCallResponse(
-        responseJson(response.headers["content-type"], yield* response.text),
+        responseJson(
+          response.headers["content-type"],
+          yield* response.text.pipe(Effect.timeout(TOOL_CALL_TIMEOUT)),
+        ),
       ).pipe(
         Effect.mapError(
           () =>
@@ -383,6 +394,7 @@ const make = Effect.gen(function* () {
           // Listing checks again whether the peer answers, so a stored
           // "did not answer" would only outlast the peer waking up.
           error._tag === "HttpClientError" ||
+          error._tag === "TimeoutError" ||
           error._tag === "PeerSessionNotStarted" ||
           error._tag === "PeerGatewayError" ||
           (error._tag === "PeerLinkError" && error.reason === "unreachable")
@@ -398,6 +410,7 @@ const make = Effect.gen(function* () {
             Effect.fail(transportFailure.gateway(error.status, error.toolRequestSent)),
           // Past the handshake, so the tool request left before the transport dropped.
           HttpClientError: () => Effect.fail(transportFailure.replyLost),
+          TimeoutError: () => Effect.fail(transportFailure.replyTimedOut),
         }),
         Effect.flatMap(Effect.fromResult),
       ),
