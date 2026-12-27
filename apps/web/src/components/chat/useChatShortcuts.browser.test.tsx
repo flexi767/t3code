@@ -11,7 +11,6 @@ import { userEvent } from "vite-plus/test/browser";
 import {
   compileResolvedKeybindingsConfig,
   DEFAULT_RESOLVED_KEYBINDINGS,
-  isMacPlatform,
 } from "@t3tools/shared/keybindings";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { isElementOfAnyWindow, OwnerWindowContext } from "~/lib/ownerWindow";
@@ -653,8 +652,6 @@ it("runs a custom Cmd+E binding while conversation text is selected", async () =
   expect(scriptsRan).toEqual(["script.dev.run", "script.dev.run"]);
 });
 
-const findModifier = isMacPlatform(navigator.platform) ? "Meta" : "Control";
-
 it("steps an open find before the branch picker even after focus leaves the input", async () => {
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
   const branchOpens: string[] = [];
@@ -664,20 +661,20 @@ it("steps an open find before the branch picker even after focus leaves the inpu
     options,
   );
   await userEvent.click(screen.getByRole("searchbox", { name: "Find in thread" }));
-  await userEvent.keyboard(`{${findModifier}>}g{/${findModifier}}`);
-  await userEvent.keyboard(`{${findModifier}>}{Shift>}G{/Shift}{/${findModifier}}`);
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([1, -1]);
   expect(branchOpens).toEqual([]);
 
   await userEvent.click(screen.getByRole("button", { name: "Previous match" }));
   steps.length = 0;
-  await userEvent.keyboard(`{${findModifier}>}{Shift>}G{/Shift}{/${findModifier}}`);
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([-1]);
 
   const composer = screen.getByRole("textbox", { name: "Composer" });
   await userEvent.click(composer);
-  await userEvent.keyboard(`{${findModifier}>}g{/${findModifier}}`);
-  await userEvent.keyboard(`{${findModifier}>}{Shift>}G{/Shift}{/${findModifier}}`);
+  await userEvent.keyboard("{Control>}g{/Control}");
+  await userEvent.keyboard("{Control>}{Shift>}G{/Shift}{/Control}");
   expect(steps).toEqual([-1, 1, -1]);
   await expect.element(composer).toHaveFocus();
   expect(branchOpens).toEqual([]);

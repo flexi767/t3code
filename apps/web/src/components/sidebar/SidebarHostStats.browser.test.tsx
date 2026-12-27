@@ -163,7 +163,15 @@ const activity = {
         depth: 2,
         completed: 6,
         window: 2,
-        lastBatch: 3,
+        groups: [
+          {
+            at: "2026-12-03T19:00:00Z",
+            issues: [
+              { project: "caria", issue: 48 },
+              { project: "caria", issue: 49 },
+            ],
+          },
+        ],
         entries: [
           {
             position: 1,
@@ -584,7 +592,10 @@ describe("SidebarHostStats", () => {
     await expect.element(popup.getByText("Waiting for a slot")).toBeVisible();
     await expect.element(popup.getByText("sf #54 · s · 1m 30s")).toBeVisible();
     await expect.element(popup.getByText(/caria main red \d+ min/)).toBeVisible();
-    await expect.element(popup.getByText("Batch size 2 · Last batch 3")).toBeVisible();
+    await expect.element(popup.getByText("Batch size 2")).toBeVisible();
+    await expect
+      .element(popup.getByText(/^Landed together · .* · caria #48, caria #49$/))
+      .toBeVisible();
     await expect.element(popup.getByText("Runners · 2 · r 2/5")).toBeVisible();
     await expect.element(popup.getByText(/^Landing running · caria #52 · r · /)).toBeVisible();
     await expect.element(popup.getByText(/ ago( · took .*)?$/)).toBeVisible();

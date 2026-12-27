@@ -623,16 +623,25 @@ export function FleetPanels({
               {q.name} · {q.depth ?? "…"}
             </h3>
             {q.window === undefined ? null : (
-              <p className="text-muted-foreground">
+              <p>
                 <T>Batch size</T> {q.window}
-                {q.lastBatch == null ? null : (
-                  <>
-                    {" "}
-                    · <T>Last batch</T> {q.lastBatch}
-                  </>
-                )}
               </p>
             )}
+            {q.entries.some((e) => e.state === "verifying") ? (
+              <p>
+                <T>Verifying together</T> ·{" "}
+                {q.entries
+                  .filter((e) => e.state === "verifying")
+                  .map((e) => targetLabel(e.project, e.issue))
+                  .join(", ")}
+              </p>
+            ) : null}
+            {q.groups?.map((group) => (
+              <p key={group.at} className="text-muted-foreground">
+                <T>Landed together</T> · <QueueAge since={group.at} /> ·{" "}
+                {group.issues.map((i) => targetLabel(i.project, i.issue)).join(", ")}
+              </p>
+            ))}
             {q.entries.map((e) => (
               <div key={e.position} className="py-1">
                 #{e.position} · {targetLabel(e.project, e.issue)} · {e.host ?? "…"} · {e.state} ·{" "}

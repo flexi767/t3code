@@ -595,6 +595,8 @@ describe("IssueService", () => {
         projects: [project({ id: "web", repository: "acme/web" })],
         trackers: [
           fakeTracker({
+            // A state change refreshes the linked state; with its own read that is no detail read.
+            getIssueState: () => Effect.succeed({ category: "open" as const, name: "Open" }),
             getIssue: (input) =>
               Effect.sync(
                 () => (reads.push(input.brief === true ? "brief" : "whole"), issue(input.key)),
