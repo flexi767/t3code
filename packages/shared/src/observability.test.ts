@@ -124,12 +124,23 @@ describe("observability", () => {
           },
         }),
       });
-      for (const name of ["fast", "routine", "sample", "slow", "failed", "logged", "other"]) {
+      for (const name of [
+        "fast",
+        "routine",
+        "SessionStore.verify",
+        "sample",
+        "slow",
+        "failed",
+        "logged",
+        "other",
+      ]) {
         const span = yield* Effect.makeSpan(name).pipe(
           Effect.provideService(Tracer.Tracer, tracer),
         );
         if (name === "routine") span.attribute("t3.trace.routine", true);
-        else if (name !== "other") span.attribute("db.system.name", "sqlite");
+        else if (name !== "other" && name !== "SessionStore.verify") {
+          span.attribute("db.system.name", "sqlite");
+        }
         if (name === "logged") span.event("diagnostic", span.status.startTime);
         span.end(
           span.status.startTime + (name === "slow" ? 10_000_000n : 9_999_999n),
@@ -139,7 +150,7 @@ describe("observability", () => {
       assert.deepEqual(names, ["sample", "slow", "failed", "logged", "other"]);
       assert.deepEqual(
         delegates.map((span) => span.status._tag),
-        Array(7).fill("Ended"),
+        Array(8).fill("Ended"),
       );
     }).pipe(Effect.provide(NodeServices.layer)),
   );
