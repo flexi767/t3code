@@ -273,7 +273,7 @@ function isFleetAntigravityInstance(provider: ServerProvider): boolean {
   return provider.driver === "antigravity" && provider.instanceId === "antigravity";
 }
 
-export function visibleQuotaProviders(presentations: LimitPresentations, now?: number) {
+function visibleQuotaProviders(presentations: LimitPresentations, now?: number) {
   // The fork's default Antigravity instances share one subscription.
   const selected = fleetAntigravitySources.filter((id) => presentations.has(id));
   const readable = selected.flatMap((id) => {
