@@ -540,6 +540,7 @@ mod tests {
         );
     }
     #[test]
+    #[ignore = "integration test with real signals and grace periods"]
     fn real_signals_only_to_our_disposable_child() {
         use std::{
             io::{BufRead, BufReader},

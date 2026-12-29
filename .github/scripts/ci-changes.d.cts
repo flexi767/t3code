@@ -23,6 +23,7 @@ export function decide(
     rust: boolean;
     rust_crates: string;
     release_smoke: boolean;
+    ghostty: boolean;
     mobile_native: boolean;
   };
 };
