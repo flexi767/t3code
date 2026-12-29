@@ -10,7 +10,6 @@ import {
   createRuntimeCommand,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { RelayClientEnvironmentRecord } from "@t3tools/contracts/relay";
 import type { RelayHostRequest } from "@t3tools/contracts/relayHostRequests";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -36,8 +35,7 @@ export const deregisterManagedRelayEnvironmentCommand = createRuntimeCommand(
     scheduler: managedRelayMutationScheduler,
     concurrency: {
       mode: "serial",
-      key: (input: { readonly accountId: string; readonly environmentId: EnvironmentId }) =>
-        input.accountId,
+      key: (input: Parameters<typeof deregisterManagedRelayEnvironment>[1]) => input.accountId,
     },
     execute: (input, registry) => deregisterManagedRelayEnvironment(registry, input),
   },
