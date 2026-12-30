@@ -71,7 +71,7 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
   return (
     <div
       ref={attachTabWheel}
-      className="relative -mt-[clamp(0px,calc(var(--workspace-topbar-height,52px)/2_-_16px),10px)] flex shrink-0 gap-0.5 overflow-x-auto overscroll-x-contain border-b border-border/60 px-2 pt-px pb-0.5 [scrollbar-width:none] [-webkit-app-region:no-drag]"
+      className="relative -mt-[clamp(0px,calc(var(--workspace-topbar-height,52px)/2_-_16px),10px)] flex shrink-0 gap-0.5 overflow-x-auto overscroll-x-contain border-b border-border/60 pr-0.5 pl-(--thread-controls-start) pt-px pb-0.5 [scrollbar-width:none] [-webkit-app-region:no-drag]"
     >
       {list.map((tab) => (
         <ThreadTab
@@ -89,6 +89,7 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
   const navigate = useNavigate();
   const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(tab));
   const label = shell?.title || tab.title || gt`Thread`;
+  const working = shell && isThreadWorking(shell);
   const tabRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the current tab visible in the horizontal scroller
   useLayoutEffect(() => {
@@ -131,6 +132,14 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
         if (event.button === 1) close();
       }}
     >
+      <button
+        type="button"
+        aria-label={`${gt`Close`} ${label}`}
+        onClick={close}
+        className="inline-flex h-6 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+      >
+        <XIcon className="size-3" />
+      </button>
       <SharedTooltipTrigger
         label={label}
         render={
@@ -138,24 +147,18 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
             type="button"
             aria-current={active ? "page" : undefined}
             aria-label={label}
-            className="flex h-6 min-w-0 flex-auto items-center gap-1 pl-1.5"
+            className="flex h-6 min-w-0 flex-auto items-center gap-1 pr-1"
             onClick={() => select(tab)}
           >
-            {shell && isThreadWorking(shell) ? (
-              <span className="size-1.5 shrink-0 rounded-full bg-info" aria-label={gt`Working`} />
-            ) : null}
             <span className="truncate">{label}</span>
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-info"
+              style={{ visibility: working ? "visible" : "hidden" }}
+              aria-label={gt`Working`}
+            />
           </button>
         }
       />
-      <button
-        type="button"
-        aria-label={`${gt`Close`} ${label}`}
-        onClick={close}
-        className="shrink-0 rounded p-1.5 text-muted-foreground hover:text-foreground"
-      >
-        <XIcon className="size-3" />
-      </button>
     </div>
   );
 }

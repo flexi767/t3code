@@ -453,7 +453,7 @@ export const ChatHeader = memo(function ChatHeader({
                   aria-pressed={isPinned}
                   onClick={togglePin}
                   className={cn(
-                    "group/pin mr-1.5 inline-flex shrink-0 cursor-pointer items-center rounded-sm transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                    "group/pin mr-0.5 inline-flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                     isPinned ? "text-foreground" : "text-muted-foreground/65",
                   )}
                 />
