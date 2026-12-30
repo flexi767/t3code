@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  createOpenThreadTabs,
-  type OpenThreadTab,
-} from "@t3tools/client-runtime/state/open-thread-tabs";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { OpenThreadTab } from "@t3tools/client-runtime/state/open-thread-tabs";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -11,34 +8,9 @@ import { XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
+import { openThreadTabs as tabs } from "~/state/openThreadTabs";
 import { environmentThreadShells } from "~/state/threads";
 import { buildThreadRouteParams } from "~/threadRoutes";
-
-const storageKey = "t3:open-thread-tabs:v1";
-function restoreTabs() {
-  try {
-    const keys: unknown = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "[]");
-    if (Array.isArray(keys))
-      return [...new Set(keys)].flatMap((key) => {
-        const ref = typeof key === "string" && parseScopedThreadKey(key);
-        return ref ? [{ ...ref, title: "" }] : [];
-      });
-  } catch {
-    // Storage can be disabled. Tabs still work for the life of this window.
-  }
-  return [];
-}
-const tabs = createOpenThreadTabs(restoreTabs());
-tabs.subscribe(() => {
-  try {
-    window.sessionStorage.setItem(
-      storageKey,
-      JSON.stringify(tabs.getSnapshot().map(scopedThreadKey)),
-    );
-  } catch {
-    // Keep using the in-memory tabs when storage is unavailable.
-  }
-});
 
 let draggedTab: OpenThreadTab | null = null;
 export function draggingThreadTab() {

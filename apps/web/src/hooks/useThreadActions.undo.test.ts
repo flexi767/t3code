@@ -4,6 +4,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useThreadActions } from "./useThreadActions";
+import { openThreadTabs } from "../state/openThreadTabs";
 import { threadEnvironment } from "../state/threads";
 import { toastManager } from "../components/ui/toast";
 import { useThreadUndoNotice } from "./showThreadUndoNotice";
@@ -261,6 +262,26 @@ describe("delete navigation", () => {
 });
 
 describe("settle and snooze Undo", () => {
+  it("closes only the manually settled tab after success, even across matching thread IDs", async () => {
+    const local = { ...target, title: "Local" };
+    const remote = { ...local, environmentId: EnvironmentId.make("remote"), title: "Remote" };
+    openThreadTabs.open(local);
+    openThreadTabs.open(remote);
+    try {
+      const actions = useThreadActions();
+      commands.settle.mockResolvedValueOnce(AsyncResult.failure(Cause.fail("offline")));
+      await actions.settleThread(target);
+      expect(openThreadTabs.getSnapshot()).toEqual([local, remote]);
+
+      await actions.settleThread(target);
+      expect(openThreadTabs.getSnapshot()).toEqual([remote]);
+      expect(router.navigate).not.toHaveBeenCalled();
+    } finally {
+      openThreadTabs.close(local);
+      openThreadTabs.close(remote);
+    }
+  });
+
   it("re-pins and re-snoozes a thread that settling had cleared", async () => {
     const snoozedUntil = "2030-01-01T09:00:00.000Z";
     threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
