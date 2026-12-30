@@ -2161,27 +2161,28 @@ export default function ChatView(props: ChatViewProps) {
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
-  const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
+  const threadProviderEntry = providerInstanceEntries.find(
+    (entry) => entry.instanceId === threadProvider,
+  );
+  const threadModels = threadProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
-  const providerSubagentModelSlug = selectedProviderEntry
+  const threadModelSlug = threadProviderEntry
     ? resolveSelectableModel(
-        selectedProviderEntry.driverKind,
-        activeThread?.modelSelection.model,
-        providerSubagentModels,
+        threadProviderEntry.driverKind,
+        composerThreadModelSelection?.model,
+        threadModels,
       )
     : null;
-  const providerSubagentCatalogModel = providerSubagentModels.find(
-    (model) => model.slug === providerSubagentModelSlug,
-  );
-  const providerSubagentModelLabel = providerSubagentCatalogModel
-    ? getTriggerDisplayModelName(providerSubagentCatalogModel, selectedProviderEntry?.driverKind)
-    : formatModelSlugName(activeThread?.modelSelection.model ?? "");
+  const threadCatalogModel = threadModels.find((model) => model.slug === threadModelSlug);
+  const threadModelLabel = threadCatalogModel
+    ? getTriggerDisplayModelName(threadCatalogModel, threadProviderEntry?.driverKind)
+    : formatModelSlugName(composerThreadModelSelection?.model ?? "");
   const providerSubagentEffortLabel =
     activeThread === undefined
       ? null
       : formatModelSelectionEffort(
           activeThread.modelSelection,
-          providerSubagentModels,
+          threadModels,
           reportedModelSelection,
         );
   const terminalShortcutLabelOptions = {
@@ -4261,6 +4262,8 @@ export default function ChatView(props: ChatViewProps) {
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
               activeThreadTitle={activeThread.title}
+              provider={threadProviderEntry}
+              modelLabel={threadModelLabel}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
@@ -4539,7 +4542,7 @@ export default function ChatView(props: ChatViewProps) {
                                     providerInstanceEntries,
                                   )
                                 }
-                                modelLabel={providerSubagentModelLabel}
+                                modelLabel={threadModelLabel}
                                 effortLabel={providerSubagentEffortLabel}
                                 environmentId={environmentId}
                                 status={providerSubagentStatus}

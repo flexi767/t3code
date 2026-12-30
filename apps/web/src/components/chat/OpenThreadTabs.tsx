@@ -10,6 +10,7 @@ import { useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { observeResize } from "~/lib/observeResize";
 import { environmentThreadShells } from "~/state/threads";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
@@ -44,6 +45,21 @@ export function draggingThreadTab() {
   return draggedTab;
 }
 
+// Leave horizontal trackpad gestures and pinch zoom to Chromium.
+function attachTabWheel(strip: HTMLDivElement) {
+  const scroll = (event: WheelEvent) => {
+    if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+    let delta = event.deltaY;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_LINE) delta *= 16;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_PAGE) delta *= strip.clientWidth;
+    const before = strip.scrollLeft;
+    strip.scrollLeft += delta;
+    if (strip.scrollLeft !== before) event.preventDefault();
+  };
+  strip.addEventListener("wheel", scroll, { passive: false });
+  return () => strip.removeEventListener("wheel", scroll);
+}
+
 export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
   const { environmentId, threadId, title } = current;
   const list = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
@@ -53,7 +69,10 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
   }, [environmentId, threadId, title]);
   if (list.length < 2) return null;
   return (
-    <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-border/60 px-2 py-1 [scrollbar-width:none] [-webkit-app-region:no-drag]">
+    <div
+      ref={attachTabWheel}
+      className="relative -mt-[clamp(0px,calc(var(--workspace-topbar-height,52px)/2_-_16px),10px)] flex shrink-0 gap-0.5 overflow-x-auto overscroll-x-contain border-b border-border/60 px-2 pt-px pb-0.5 [scrollbar-width:none] [-webkit-app-region:no-drag]"
+    >
       {list.map((tab) => (
         <ThreadTab
           key={scopedThreadKey(tab)}
@@ -70,10 +89,14 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
   const navigate = useNavigate();
   const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(tab));
   const label = shell?.title || tab.title || gt`Thread`;
-  const button = useRef<HTMLButtonElement>(null);
+  const tabRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the current tab visible in the horizontal scroller
   useLayoutEffect(() => {
-    if (active) button.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const element = tabRef.current;
+    if (!active || !element?.parentElement) return;
+    const reveal = () => element.scrollIntoView({ block: "nearest", inline: "nearest" });
+    reveal();
+    return observeResize(element.parentElement, reveal);
   }, [active]);
   const select = (target: OpenThreadTab) => {
     void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(target) });
@@ -84,8 +107,9 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
   };
   return (
     <div
+      ref={tabRef}
       draggable
-      className={`flex shrink-0 items-center rounded-md text-xs hover:bg-muted ${active ? "bg-muted font-medium text-foreground ring-1 ring-border" : "text-muted-foreground"}`}
+      className={`flex max-w-48 min-w-24 items-center rounded-md text-xs hover:bg-muted ${active ? "bg-muted font-medium text-foreground ring-1 ring-border" : "text-muted-foreground"}`}
       onDragStart={(event) => {
         draggedTab = tab;
         event.dataTransfer.effectAllowed = "move";
@@ -112,10 +136,9 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
         render={
           <button
             type="button"
-            ref={button}
             aria-current={active ? "page" : undefined}
             aria-label={label}
-            className="flex h-7 min-w-0 max-w-48 items-center gap-1.5 pr-1 pl-2"
+            className="flex h-6 min-w-0 flex-auto items-center gap-1 pl-1.5"
             onClick={() => select(tab)}
           >
             {shell && isThreadWorking(shell) ? (
@@ -129,7 +152,7 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
         type="button"
         aria-label={`${gt`Close`} ${label}`}
         onClick={close}
-        className="rounded p-1.5 text-muted-foreground hover:text-foreground"
+        className="shrink-0 rounded p-1.5 text-muted-foreground hover:text-foreground"
       >
         <XIcon className="size-3" />
       </button>

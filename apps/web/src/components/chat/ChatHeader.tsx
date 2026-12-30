@@ -42,6 +42,11 @@ import { primaryServerKeybindingsAtom } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
+import { useEnvironmentLabel, useEnvironmentMachine } from "../../state/environments";
+import { compactSessionModel, sessionMachineLabel } from "../../lib/sessionLabels";
+import type { ProviderInstanceEntry } from "../../providerInstances";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ProjectFavicon } from "../ProjectFavicon";
 import {
   WorkspaceBreadcrumb,
@@ -60,6 +65,8 @@ interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  provider?: ProviderInstanceEntry | undefined;
+  modelLabel?: string | undefined;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -92,6 +99,8 @@ export const ChatHeader = memo(function ChatHeader({
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
+  provider,
+  modelLabel,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -108,6 +117,8 @@ export const ChatHeader = memo(function ChatHeader({
   const gt = useGT();
   const m = useMessages();
   const projects = useProjects();
+  const machine = useEnvironmentMachine(activeThreadEnvironmentId);
+  const machineLabel = sessionMachineLabel(useEnvironmentLabel(activeThreadEnvironmentId));
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
   const activeProjectName = activeProject
@@ -167,7 +178,7 @@ export const ChatHeader = memo(function ChatHeader({
           const ellipsis = item.querySelector("[data-parent-breadcrumb-ellipsis]");
           return (
             total +
-            (item.firstElementChild?.getBoundingClientRect().width ?? 0) +
+            item.getBoundingClientRect().width +
             (label && getComputedStyle(label).maxWidth === "none"
               ? label.scrollWidth - label.clientWidth
               : 0) -
@@ -191,6 +202,9 @@ export const ChatHeader = memo(function ChatHeader({
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures
     activeProjectName,
     activeThreadTitle,
+    activeThreadLinkOrigin,
+    modelLabel,
+    machineLabel,
     originTitle,
     interfaceFont,
     isRenamingTitle,
@@ -320,13 +334,16 @@ export const ChatHeader = memo(function ChatHeader({
       closeRename();
     }
   };
+  const projectIcon = activeProject ? (
+    <ProjectFavicon
+      project={activeProject}
+      fallbackProjects={iconFallbacks}
+      className="size-3.5 shrink-0"
+    />
+  ) : null;
   const projectLabel = activeProject ? (
     <>
-      <ProjectFavicon
-        project={activeProject}
-        fallbackProjects={iconFallbacks}
-        className="size-3.5"
-      />
+      {projectIcon}
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
         value={activeProjectName ?? ""}
@@ -346,7 +363,7 @@ export const ChatHeader = memo(function ChatHeader({
     >
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
-        className="flex-1 overflow-clip [overflow-clip-margin:2px]"
+        className="@container/header flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
         {activeProject && !isServerThread ? (
           <>
@@ -423,7 +440,10 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        <WorkspaceBreadcrumbItem current className="min-w-10 flex-1">
+        <WorkspaceBreadcrumbItem
+          current
+          className={isRenamingTitle ? "min-w-10 flex-1" : "min-w-10 flex-initial"}
+        >
           {isServerThread && canOperateThread ? (
             <SharedTooltipTrigger
               render={
@@ -447,6 +467,14 @@ export const ChatHeader = memo(function ChatHeader({
               {isPinned ? (
                 <PinOffIcon aria-hidden className="hidden size-3.5 group-hover/pin:block" />
               ) : null}
+            </SharedTooltipTrigger>
+          ) : null}
+          {isServerThread && projectIcon ? (
+            <SharedTooltipTrigger
+              render={<span className="mr-1.5 inline-flex shrink-0" />}
+              label={activeProjectName}
+            >
+              {projectIcon}
             </SharedTooltipTrigger>
           ) : null}
           {renamingTitle !== null ? (
@@ -509,9 +537,44 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {isServerThread && !isRenamingTitle && modelLabel ? (
+            <SharedTooltipTrigger
+              render={
+                <span className="mr-2 inline-flex max-w-[25%] shrink-0 items-center gap-1 text-xs text-muted-foreground" />
+              }
+              label={modelLabel}
+            >
+              {provider ? (
+                <ProviderInstanceIcon
+                  driverKind={provider.driverKind}
+                  displayName={provider.displayName}
+                  accentColor={provider.accentColor}
+                  acpRegistryAgentId={provider.acpRegistryAgentId}
+                  acpRegistryIconUrl={provider.acpRegistryIconUrl}
+                  size="compact"
+                />
+              ) : null}
+              <span className="truncate @max-[16rem]/header:hidden">
+                {compactSessionModel(modelLabel)}
+              </span>
+            </SharedTooltipTrigger>
+          ) : null}
+          {isServerThread && !isRenamingTitle && machineLabel ? (
+            <SharedTooltipTrigger
+              render={
+                <span className="inline-flex max-w-[20%] shrink-0 items-center gap-1 text-xs text-muted-foreground" />
+              }
+              label={machineLabel}
+            >
+              <EnvironmentMachineIcon aria-hidden kind={machine} className="size-3.5 shrink-0" />
+              <span className="truncate @max-[16rem]/header:hidden">{machineLabel}</span>
+            </SharedTooltipTrigger>
+          ) : null}
           {renamingTitle === null && activeThreadLinkOrigin ? (
             <SharedTooltipTrigger
-              render={<Badge variant="info" size="sm" />}
+              render={
+                <Badge variant="info" size="sm" className="ml-2 @max-[30rem]/header:hidden" />
+              }
               label={
                 <>
                   <T>
