@@ -407,7 +407,7 @@ export const ChatHeader = memo(function ChatHeader({
         ) : null}
         {originTitle !== null ? (
           <>
-            <WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbItem className={cn(isServerThread && "pl-5")}>
               <SharedTooltipTrigger
                 render={
                   <button
