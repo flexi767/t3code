@@ -193,6 +193,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { OpenThreadTabs } from "./chat/OpenThreadTabs";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -4282,6 +4283,9 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
+        {!embedded && !backgroundThread && !poppedOut && isServerThread && activeThreadRef ? (
+          <OpenThreadTabs current={{ ...activeThreadRef, title: activeThread.title }} />
+        ) : null}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{

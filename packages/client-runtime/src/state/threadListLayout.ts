@@ -1170,7 +1170,7 @@ export function buildThreadListRowItems<P extends ThreadListPendingTask>(input: 
           input.activeReorderEnvironmentIds?.has(item.thread.environmentId) === true);
     return {
       type: "list-thread",
-      key: `list-thread:${item.thread.environmentId}:${item.thread.id}`,
+      key: `list-thread:${item.thread.environmentId}:${item.thread.id}${item.outline ? ":group" : ""}`,
       item,
       snoozeWakeLabelText,
       timeLabel: timeLabel(item, snoozeWakeLabelText !== undefined),

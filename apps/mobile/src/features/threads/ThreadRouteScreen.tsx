@@ -2,6 +2,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { OpenThreadTabs } from "./OpenThreadTabs";
 import { useRememberThreadProject } from "./useRememberThreadProject";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { makeTurnCommandMetadata } from "../../lib/commandMetadata";
@@ -1667,22 +1668,33 @@ function ThreadRouteContent(
       <ThreadScreenBinding
         header={
           props.inspectorPresentation ? null : (
-            <ThreadRouteHeader
-              {...(selectedThreadListed ? { thread: selectedThread } : {})}
-              title={selectedThread.title}
-              project={selectedThreadProject}
-              statusLabel={threadStatusLabel}
-              statusAccent={syncingMessages}
-              environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
-              originLabel={headerOriginLabel}
-              gitControls={threadGitControlProps}
-              activityMenu={activityMenu}
-              hasThreadCwd={selectedThreadCwd !== null}
-              cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
-              inspectorMode={inspectorMode}
-              onOpenFilesInspector={handleOpenFilesInspector}
-              onReturnToThread={props.onReturnToThread}
-            />
+            <>
+              <ThreadRouteHeader
+                {...(selectedThreadListed ? { thread: selectedThread } : {})}
+                title={selectedThread.title}
+                project={selectedThreadProject}
+                statusLabel={threadStatusLabel}
+                statusAccent={syncingMessages}
+                environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
+                originLabel={headerOriginLabel}
+                gitControls={threadGitControlProps}
+                activityMenu={activityMenu}
+                hasThreadCwd={selectedThreadCwd !== null}
+                cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}
+                inspectorMode={inspectorMode}
+                onOpenFilesInspector={handleOpenFilesInspector}
+                onReturnToThread={props.onReturnToThread}
+              />
+              {selectedThreadListed ? (
+                <OpenThreadTabs
+                  current={{
+                    environmentId: selectedThread.environmentId,
+                    threadId: selectedThread.id,
+                    title: selectedThread.title,
+                  }}
+                />
+              ) : null}
+            </>
           )
         }
         canOperateThread={canOperateThread}

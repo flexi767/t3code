@@ -147,6 +147,7 @@ import { KeyboardInset } from "../../ui/KeyboardInset.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { useBottomInset } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
+import { OpenThreadTabs } from "./OpenThreadTabs.tsx";
 import { type Theme, useTheme } from "../../ui/theme.ts";
 import {
   confirm,
@@ -1440,6 +1441,12 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
                 },
               })}
         />
+        {focused && !inspectorPreview && shell ? (
+          <OpenThreadTabs
+            current={{ environmentId, threadId, title }}
+            select={(tab) => navigation.replace("Thread", { ...tab, subtitle: "" })}
+          />
+        ) : null}
         <ThreadTimelinePane
           threadRef={threadRef}
           guestShare={guestShare}

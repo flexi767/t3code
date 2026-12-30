@@ -286,6 +286,10 @@ export function partitionThreadList<T extends PartitionableThread>(
     pushToSection(ownSection, thread, pinned, active, working, snoozed, settled);
   }
 
+  // Working is a second view of a grouped thread. Flat project folders have no group headings.
+  if (!input.sortActiveBySend) {
+    for (const thread of working) if (thread.group) active.push(thread);
+  }
   placePinnedGroups(pinned, active);
   const pinnedThreads = adjacentGroupMembers(
     input.sortSections?.pinned(pinned) ?? sortPinnedThreadsByOrderKey(pinned),
@@ -319,7 +323,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
-      ...workingThreads,
+      ...workingThreads.filter((thread) => input.sortActiveBySend || !thread.group),
       ...snoozedThreads,
       ...settledThreads,
     ],

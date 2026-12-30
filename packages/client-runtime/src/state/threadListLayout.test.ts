@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
+import { createOpenThreadTabs } from "./openThreadTabs.ts";
 import { threadGroupEditTargets } from "./threadGroups.ts";
 import { sortActiveThreadsByOrderKey } from "./threadSort.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
@@ -83,7 +84,53 @@ it("swaps Snooze into full swipe without promoting the second button when snooze
   expect(resolveThreadSwipeButtons(wake, swipes, active!, true, true)).toEqual(wake);
 });
 
+it("keeps open tabs distinct by environment and closes to the nearest surviving tab", () => {
+  const tabs = createOpenThreadTabs();
+  const first = {
+    environmentId: EnvironmentId.make("a"),
+    threadId: ThreadId.make("same"),
+    title: "First",
+  };
+  const second = { ...first, environmentId: EnvironmentId.make("b"), title: "Second" };
+  tabs.open(first);
+  tabs.open(second);
+  tabs.open({ ...first, title: "Renamed" });
+  tabs.move(second, first);
+  expect(tabs.getSnapshot().map((tab) => tab.title)).toEqual(["Second", "Renamed"]);
+  expect(tabs.close(first)).toEqual(second);
+  expect(tabs.getSnapshot()).toEqual([second]);
+});
+
 describe("buildThreadListItems", () => {
+  it("keeps a running thread in its group and Working with distinct row keys and one search hit", () => {
+    const thread = { ...working!, group: { id: "group-a", name: "Alpha" }, title: "Grouped work" };
+    const input = {
+      threads: [thread],
+      environmentId: null,
+      searchQuery: "",
+      now: NOW,
+      workingShelfEnabled: true,
+      isWorking: () => true,
+      workingShelfExpanded: true,
+    };
+    const layout = buildThreadListItems(input);
+    expect(layout.items.map((row) => row.thread.id)).toEqual([thread.id, thread.id]);
+    expect(layout.groupHeadings).toHaveLength(1);
+    expect(layout.workingCount).toBe(1);
+    const rows = buildThreadListRowItems({
+      ...layout,
+      pendingTasks: [],
+      workingShelfExpanded: true,
+      settledShelfExpanded: false,
+    });
+    expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+    expect(buildThreadListItems({ ...input, searchQuery: "Grouped work" }).items).toHaveLength(1);
+    expect(buildThreadListItems({ ...input, isWorking: () => false }).items).toHaveLength(1);
+    expect(
+      buildThreadListItems({ ...input, toggledGroupKeys: new Set(["group-a"]) }).items,
+    ).toHaveLength(1);
+  });
+
   it("starts each shelf where its rows begin and keeps the open thread under a collapsed one", () => {
     const threads = [
       { ...settledOther!, settledOverride: "settled" as const },

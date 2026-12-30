@@ -40,6 +40,7 @@ import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
   readEnvironmentServerConfigLoaded,
+  readEnvironmentThreadGroupsEnabled,
   readThreadShell,
   useDelegatedUnderParent,
   useProjects,
@@ -48,7 +49,7 @@ import {
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -56,6 +57,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { OpenThreadTabs } from "./chat/OpenThreadTabs";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -1665,6 +1667,10 @@ describe("sidebar thread card layout", () => {
     stack.defer(() => __setClientSettingsForTests(previousSettings));
     __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
     const proj = project("t3code");
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
     const workingWithSubagents = makeThreadFixture({
       environmentId: proj.environmentId,
       id: ThreadId.make("thread-working-subagents"),
@@ -1694,6 +1700,7 @@ describe("sidebar thread card layout", () => {
       id: ThreadId.make("thread-working-solo"),
       projectId: proj.id,
       title: "Solo working thread",
+      group: { id: "solo-group", name: "Solo group" },
       runtime: {
         status: "running",
         activeRunId: RunId.make("run-solo"),
@@ -1743,7 +1750,13 @@ describe("sidebar thread card layout", () => {
     }
 
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
-    await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
+    await expect.element(screen.getByText("Solo group")).toBeVisible();
+    const copies = screen.getByText(workingWithoutSubagents.title, { exact: true });
+    expect(copies.elements()).toHaveLength(2);
+    await userEvent.click(screen.getByText("Solo group"));
+    await expect.element(copies).toBeVisible();
+    await userEvent.click(screen.getByText("Solo group"));
+    expect(copies.elements()).toHaveLength(2);
 
     const withBadgeRow = screen.container.querySelector<HTMLElement>(
       '[data-thread-item$="thread-working-subagents"]',
@@ -1760,6 +1773,118 @@ describe("sidebar thread card layout", () => {
 });
 
 describe("sidebar thread group collapse", () => {
+  it("reorders open tabs and drops one on an existing group without closing the thread", async () => {
+    await using _viewport = await useDesktopViewport();
+    using stack = new DisposableStack();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    stack.defer(() => style.remove());
+    const proj = project("tabs");
+    const group = { id: "tabs-target", name: "Tabs target" };
+    const threads = ["first", "second", "third"].map((title, i) =>
+      makeThreadFixture({
+        title,
+        environmentId: proj.environmentId,
+        id: ThreadId.make(title),
+        projectId: proj.id,
+        group: i === 0 ? group : null,
+        remoteWorking: i === 2,
+      }),
+    );
+    const command = vi.fn().mockResolvedValue(AsyncResult.success(undefined));
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+    vi.mocked(useConnectedEnvironmentIds).mockReturnValue([proj.environmentId]);
+    stack.defer(() => vi.mocked(useConnectedEnvironmentIds).mockRestore());
+    vi.mocked(readEnvironmentThreadGroupsEnabled).mockReturnValue(true);
+    vi.mocked(useEnvironmentScope).mockReturnValue(true);
+    stack.defer(() => vi.mocked(useEnvironmentScope).mockRestore());
+    vi.mocked(readEnvironmentScope).mockReturnValue(true);
+    vi.mocked(readThreadShell).mockImplementation(
+      (ref) => threads.find((t) => t.id === ref.threadId) ?? null,
+    );
+    vi.mocked(useOrchestrationCommand).mockReturnValue(command);
+    stack.defer(() => {
+      vi.mocked(readEnvironmentThreadGroupsEnabled).mockReset();
+      vi.mocked(readEnvironmentScope).mockReset();
+      vi.mocked(readThreadShell).mockReset();
+      vi.mocked(useOrchestrationCommand).mockReset();
+    });
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    const ui = (index: number) => (
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <OpenThreadTabs
+            current={{
+              environmentId: proj.environmentId,
+              threadId: threads[index]!.id,
+              title: threads[index]!.title,
+            }}
+          />
+        </div>
+      </SidebarProvider>
+    );
+    await using screen = await render(ui(0));
+    await screen.rerender(ui(1));
+    await screen.rerender(ui(2));
+    const tab = (label: string) =>
+      screen.container.querySelector<HTMLElement>(
+        `[draggable=true] > button[aria-label="${label}"]`,
+      )!.parentElement!;
+    const drag = async (source: HTMLElement, target: HTMLElement) => {
+      const dataTransfer = new DataTransfer();
+      await act(async () => {
+        for (const [event, element] of [
+          ["dragstart", source],
+          ["dragover", target],
+          ["drop", target],
+          ["dragend", source],
+        ] as const) {
+          element.dispatchEvent(
+            new DragEvent(event, { bubbles: true, cancelable: true, dataTransfer }),
+          );
+        }
+      });
+    };
+    await drag(tab("second"), tab("first"));
+    expect(tab("second").nextElementSibling).toBe(tab("first"));
+    await drag(
+      tab("second"),
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="group:active:tabs-target"]')!,
+    );
+    expect(command).toHaveBeenCalledWith({
+      environmentId: proj.environmentId,
+      input: { threadId: threads[1]!.id, group, expectedGroup: null },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Close second" }));
+    expect(tab("first").nextElementSibling).toBe(tab("third"));
+    expect(command).toHaveBeenCalledTimes(1);
+    const working = screen.getByRole("button", { name: /^Working\s*1$/ });
+    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
+    await userEvent.dragAndDrop(
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row$=":third"]')!,
+      screen.container.querySelector<HTMLElement>('[data-sidebar-row="group:active:tabs-target"]')!,
+    );
+    expect(command).toHaveBeenCalledWith({
+      environmentId: proj.environmentId,
+      input: { threadId: threads[2]!.id, group, expectedGroup: null },
+    });
+  });
+
   // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
   it("expands a group in Snoozed without collapsing it in Active", async () => {
     using stack = new DisposableStack();
