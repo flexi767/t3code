@@ -241,6 +241,7 @@ it("restores tab order and selection after losing the window session without ove
     first.move(b!, a!);
     first.open({ ...b!, title: "Remote" });
     first.open({ ...a!, title: "Local" });
+    first.reconcileSettlements(first.getSnapshot().map((tab) => ({ tab, settled: false })));
     sessionStorage.removeItem(legacy);
     sessionStorage.removeItem(key);
     const restarted = createSavedThreadTabs();
@@ -248,10 +249,22 @@ it("restores tab order and selection after losing the window session without ove
     expect(restarted.startupHash(index)).toBe("#/a/id%3A1");
     expect(restarted.startupHash({ ...index, hash: "#/b/id" })).toBeNull();
     expect(restarted.startupHash({ ...index, search: "?pair=1" })).toBeNull();
-    restarted.close(a!);
+    // Missing rows during reconnection must not forget a pending settlement.
+    expect(restarted.reconcileSettlements([])).toEqual([]);
+    expect(restarted.reconcileSettlements([{ tab: a!, settled: true }])).toEqual([a]);
+    expect(restarted.startupHash(index)).toBe("#/b/id%3A1");
     sessionStorage.removeItem(key);
     expect(createSavedThreadTabs().getSnapshot()).toEqual([b]);
-    restarted.close(b!);
+    // Reopening a settled thread is allowed. A remote settle only closes the matching host.
+    restarted.open(a!);
+    expect(
+      restarted.reconcileSettlements([
+        { tab: a!, settled: true },
+        { tab: b!, settled: true },
+      ]),
+    ).toEqual([b]);
+    expect(restarted.getSnapshot()).toEqual([a]);
+    restarted.close(a!);
     sessionStorage.removeItem(key);
     expect(createSavedThreadTabs().startupHash(index)).toBeNull();
     expect(createSavedThreadTabs().getSnapshot()).toEqual([]);

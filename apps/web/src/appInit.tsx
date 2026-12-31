@@ -7,6 +7,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { createBrowserHistory, createHashHistory } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
+import * as Atom from "effect/reactivity/Atom";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
 import { getMessages, msg, onLocaleChange } from "gt-react";
 
@@ -85,7 +86,50 @@ import {
   installIdleThreadPages,
   threadEnvironment,
 } from "./state/threads";
-import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+import {
+  buildThreadRouteParams,
+  isThreadRoutePathname,
+  resolveActiveThreadRouteRef,
+  resolveThreadRouteTarget,
+} from "./threadRoutes";
+
+function startTabSettlementSync(router: AppRouter) {
+  const tabs = Atom.make(openThreadTabs.getSnapshot());
+  openThreadTabs.subscribe(() => appAtomRegistry.set(tabs, openThreadTabs.getSnapshot()));
+  const rows = Atom.make((get) =>
+    get(tabs).flatMap((tab) => {
+      // Ignore cached rows and optimistic mutations. The local action handles its own navigation.
+      if (get(environmentShell.statusAtom(tab.environmentId)) !== "live") return [];
+      if (get(threadEnvironment.pendingThreadIdsAtom(tab.environmentId)).has(tab.threadId))
+        return [];
+      const shell = get(environmentThreadShells.quietThreadShellAtom(tab));
+      return shell ? [{ tab, settled: shell.settledOverride === "settled" }] : [];
+    }),
+  );
+  appAtomRegistry.subscribe(
+    rows,
+    (live) => {
+      const before = openThreadTabs.getSnapshot();
+      const closed = openThreadTabs.reconcileSettlements(live);
+      const current = closed.find((tab) =>
+        isThreadRoutePathname(router.state.location.pathname, tab),
+      );
+      if (!current) return;
+      const remaining = openThreadTabs.getSnapshot();
+      const next =
+        before.slice(before.indexOf(current) + 1).find((tab) => remaining.includes(tab)) ??
+        remaining.at(-1);
+      if (next)
+        void router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(next),
+          replace: true,
+        });
+      else void router.navigate({ to: "/", replace: true });
+    },
+    { immediate: true },
+  );
+}
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -370,6 +414,7 @@ export function startAppServices(): AppRouter {
   startBrowserProfileReporting();
   registerOpenFavoriteEditorCommand();
   startThreadOverlayRetention(router);
+  startTabSettlementSync(router);
   // Drafts promote as their server threads arrive, wherever the user is.
   subscribeDraftThreadPromotion({
     registry: appAtomRegistry,
