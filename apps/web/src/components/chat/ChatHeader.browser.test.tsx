@@ -28,6 +28,7 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 import { render } from "../../../test/render";
 import { ChatHeader } from "./ChatHeader";
 import { OpenThreadTabs } from "./OpenThreadTabs";
+import { createSavedThreadTabs } from "../../state/openThreadTabs";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { deriveProviderInstanceEntries } from "../../providerInstances";
 import appCss from "../../index.css?inline";
@@ -219,4 +220,49 @@ it("fits tabs before scrolling and keeps the model and machine next to the threa
   expect(strip.scrollLeft).toBe(20);
   wheel(60, true);
   expect(strip.scrollLeft).toBe(20);
+});
+
+it("restores tab order and selection after losing the window session without overriding links", () => {
+  const key = "t3:open-thread-tabs:v2";
+  const legacy = "t3:open-thread-tabs:v1";
+  const index = { pathname: "/", hash: "", search: "" };
+  const oldLocal = localStorage.getItem(key);
+  const oldSession = sessionStorage.getItem(key);
+  const oldLegacy = sessionStorage.getItem(legacy);
+  try {
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+    sessionStorage.setItem(legacy, JSON.stringify(["a:id:1", "b:id:1", "invalid", "a:id:1"]));
+    const first = createSavedThreadTabs();
+    const [a, b] = first.getSnapshot();
+    expect(first.getSnapshot()).toHaveLength(2);
+    first.open({ ...a!, title: "Local" });
+    first.open({ ...b!, title: "Remote" });
+    first.move(b!, a!);
+    first.open({ ...b!, title: "Remote" });
+    first.open({ ...a!, title: "Local" });
+    sessionStorage.removeItem(legacy);
+    sessionStorage.removeItem(key);
+    const restarted = createSavedThreadTabs();
+    expect(restarted.getSnapshot()).toEqual([b, a]);
+    expect(restarted.startupHash(index)).toBe("#/a/id%3A1");
+    expect(restarted.startupHash({ ...index, hash: "#/b/id" })).toBeNull();
+    expect(restarted.startupHash({ ...index, search: "?pair=1" })).toBeNull();
+    restarted.close(a!);
+    sessionStorage.removeItem(key);
+    expect(createSavedThreadTabs().getSnapshot()).toEqual([b]);
+    restarted.close(b!);
+    sessionStorage.removeItem(key);
+    expect(createSavedThreadTabs().startupHash(index)).toBeNull();
+    expect(createSavedThreadTabs().getSnapshot()).toEqual([]);
+  } finally {
+    for (const [storage, name, value] of [
+      [localStorage, key, oldLocal],
+      [sessionStorage, key, oldSession],
+      [sessionStorage, legacy, oldLegacy],
+    ] as const) {
+      if (value === null) storage.removeItem(name);
+      else storage.setItem(name, value);
+    }
+  }
 });
