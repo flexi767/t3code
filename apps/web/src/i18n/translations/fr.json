@@ -1,4 +1,7 @@
 {
+  "c375e123f19c3f47": "Envoi interrompu",
+  "0ffabc138dac2a88": "Ce message peut être perdu si l’application redémarre pendant l’envoi.",
+  "0c9f9e3c86db1484": ["Joignez de nouveau ces fichiers avant l’envoi : ", ["names"], "."],
   "aba00bc39c08e837": ["Déjà ajouté sur ", ["environments"]],
   "6b938dd7b55e7e27": ["Non disponible sur ", ["environments"]],
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",

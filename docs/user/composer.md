@@ -29,6 +29,9 @@ After a stop or restart, choose **Resume** in an empty composer to release pause
 
 On web and desktop, `Cmd/Ctrl+S` stashes a draft after uploads finish. Press it in an empty composer to restore. Uploaded files require the original environment and expire after 24 hours. Choose **Attach again** if needed. Use Up and Down in an empty composer to recall sent prompts.
 
+If the app restarts while sending a prompt, reopen its thread and look for **Interrupted send**
+in **Stash**. Restore the prompt to review and send it again.
+
 ## Edit an earlier prompt
 
 Choose **Edit from here** on web or desktop. **Revert and keep changes** rewinds the conversation and preserves files. **Revert files too** restores the checkpoint, **discarding your own later edits**. It requires an unshared worktree. Rewind needs provider support and can't undo external actions.

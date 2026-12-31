@@ -76,6 +76,7 @@ import {
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
+import { usePromptStashStore } from "../../promptStashStore";
 import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
@@ -84,6 +85,7 @@ import {
   beginBackgroundDraftSubmissionByRef,
   clearBackgroundDraftSubmissionByRef,
   finalizePromotedDraftThreadByRef,
+  flushComposerDraftStorage,
   markPromotedDraftThreadByRef,
   restoreFailedDraftThread,
   checkoutPullRequestUrlToLink,
@@ -166,6 +168,7 @@ import {
   resolveMultipleModelTargets,
   prepareTurnAttachments,
   restoreComposerDraft,
+  savePendingComposerSend,
 } from "./chatViewSend";
 import type {
   EnvironmentProject,
@@ -1563,6 +1566,15 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       return;
     }
+    savePendingComposerSend({
+      m,
+      id: messageIdForSend,
+      createdAt: messageCreatedAt,
+      thread: scopeThreadRef(environmentId, threadIdForSend),
+      draftTarget: composerDraftTarget,
+      snapshot: sendSnapshot,
+      records: outgoingMessageContext?.records,
+    });
     const optimisticAttachments = optimisticMessageAttachments(composerAttachmentsSnapshot);
     if (!shouldQueueBehindActiveRun) {
       anchorNewTurn(
@@ -1771,6 +1783,11 @@ export function useComposerSend(input: ComposerSendInput) {
           waitForSession: true,
           onSent: markMessageSent,
         },
+      }).then((result) => {
+        if (result._tag === "Success") {
+          usePromptStashStore.getState().finishSend(messageIdForSend, false);
+        }
+        return result;
       });
       const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
       if (backgroundThreadRef) {
@@ -1857,7 +1874,10 @@ export function useComposerSend(input: ComposerSendInput) {
 
     // A message can wait while its server is removed, which cleared the drafts of its threads.
     const serverRemoved = readEnvironmentPresentation(environmentId) === undefined;
-    if (failure !== null && !serverRemoved) {
+    if (failure !== null && serverRemoved) {
+      usePromptStashStore.getState().finishSend(messageIdForSend, false);
+    } else if (failure !== null) {
+      let restoredToDisk = false;
       if (isLocalDraftThread && draftId && draftThread) {
         const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
@@ -1986,6 +2006,7 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       } else {
         const retryComposerImages = restoreComposerDraft(composerDraftTarget, sendSnapshot);
+        restoredToDisk = flushComposerDraftStorage();
         if (wasFollowUpDraft) markFollowUpDraft(composerDraftTarget);
         const cursor = collapseExpandedComposerCursor(
           sendSnapshot.draftText,
@@ -1997,6 +2018,7 @@ export function useComposerSend(input: ComposerSendInput) {
           composerTerminalContextsRef.current = composerTerminalContextsSnapshot;
         }
       }
+      usePromptStashStore.getState().finishSend(messageIdForSend, !restoredToDisk);
       if (!isAtomCommandInterrupted(failure)) {
         const error = squashAtomCommandFailure(failure);
         setThreadError(

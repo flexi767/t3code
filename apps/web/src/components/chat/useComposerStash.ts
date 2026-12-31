@@ -20,6 +20,7 @@ import {
   composerTargetKey,
   hydrateImagesFromPersisted,
   readStoredComposerDrafts,
+  flushComposerDraftStorage,
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
@@ -87,6 +88,7 @@ import { isComposerBehindModal } from "./composerFocusRedirect";
 import { isEditableFocused } from "../../lib/editableFocus";
 import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShortcuts";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { readThreadTurnItems, useQuietThreadProjection } from "../../state/entities";
 
 export interface QueuedMessageStashMove {
   readonly unstash: () => void;
@@ -189,7 +191,31 @@ export function useComposerStash(input: {
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
-  const stashQueue = usePromptStashStore((state) => state.entries);
+  const entries = usePromptStashStore((state) => state.entries);
+  const sendingIds = usePromptStashStore((state) => state.sendingIds);
+  const recoverable = entries.filter(
+    (entry) =>
+      !entry.interruptedSend ||
+      (entry.interruptedSend.threadId === routeThreadRef.threadId &&
+        entry.interruptedSend.environmentId === routeThreadRef.environmentId &&
+        !sendingIds.has(entry.id)),
+  );
+  const thread = useQuietThreadProjection(
+    recoverable.some((entry) => entry.interruptedSend) ? routeThreadRef : null,
+  );
+  const receivedIds = new Set<string>();
+  if (thread) {
+    for (const { userMessageId } of thread.projection.runs) receivedIds.add(userMessageId);
+    for (const { item } of thread.projection.visibleTurnItems) {
+      if (item.type === "user_message") receivedIds.add(item.messageId);
+    }
+  }
+  const received = recoverable.filter(
+    (entry) => entry.interruptedSend && receivedIds.has(entry.id),
+  );
+  const stashQueue = received.length
+    ? recoverable.filter((entry) => !received.includes(entry))
+    : recoverable;
   const menuAnchor = { prompt, composerMenuOpen, threadKey: scopedThreadKey(routeThreadRef) };
   const [openMenuAnchor, setOpenMenuAnchor] = useState<typeof menuAnchor | null>(null);
   const closeStashMenu = () => setOpenMenuAnchor(null);
@@ -211,6 +237,11 @@ export function useComposerStash(input: {
   const stashEntryToQueue = usePromptStashStore((state) => state.stashEntry);
   const takeStashEntry = usePromptStashStore((state) => state.takeEntry);
   const finalizeStashEntryImages = usePromptStashStore((state) => state.finalizeEntryImages);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears durable recovery copies when the server's timeline confirms delivery
+  useEffect(() => {
+    for (const entry of received) takeStashEntry(entry.id);
+  }, [received, takeStashEntry]);
 
   const pulseStashBadge = () => {
     setStashPulseKey((key) => key + 1);
@@ -322,9 +353,17 @@ export function useComposerStash(input: {
       return;
     }
 
-    const { entry, durable } = takeStashEntry(menuEntry.id);
-    if (!entry) return;
-    if (!durable) {
+    if (
+      menuEntry.interruptedSend &&
+      readThreadTurnItems(menuEntry.interruptedSend).some(
+        ({ item }) => item.type === "user_message" && item.messageId === menuEntry.id,
+      )
+    ) {
+      takeStashEntry(menuEntry.id);
+      return;
+    }
+    const warnIfRemovalFailed = (durable: boolean) => {
+      if (durable) return;
       toastManager.add({
         type: "warning",
         title: m(msg("Restored prompt may reappear in the stash")),
@@ -335,7 +374,14 @@ export function useComposerStash(input: {
         ),
         data: { hideCopyButton: true },
       });
-    }
+    };
+    const taken = menuEntry.interruptedSend ? null : takeStashEntry(menuEntry.id);
+    const entry = taken
+      ? taken.entry
+      : usePromptStashStore.getState().entries.find((candidate) => candidate.id === menuEntry.id);
+    if (!entry) return;
+    if (taken) warnIfRemovalFailed(taken.durable);
+    const durable = taken?.durable ?? false;
 
     const rewrittenContextIds = entry.records
       ? importContextRecords(entry.records, null, composerDraftTarget)
@@ -365,9 +411,11 @@ export function useComposerStash(input: {
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
-        : currentPrompt.trim().length
-          ? `${currentPrompt.trimEnd()}\n\n${restoredPrompt}`
-          : restoredPrompt;
+        : entry.interruptedSend && currentPrompt.trim() === restoredPrompt.trim()
+          ? currentPrompt
+          : currentPrompt.trim().length
+            ? `${currentPrompt.trimEnd()}\n\n${restoredPrompt}`
+            : restoredPrompt;
     let promptChanged = nextPrompt !== currentPrompt;
     if (promptChanged) {
       promptRef.current = nextPrompt;
@@ -601,12 +649,23 @@ export function useComposerStash(input: {
         ),
       );
     }
+    if (entry.unavailableFileNames?.length) {
+      missingImageReasons.push(
+        m(
+          msg`Attach these files again before sending: ${{ names: entry.unavailableFileNames.join(", ") }}.`,
+        ),
+      );
+    }
     if (missingImageReasons.length > 0) {
       toastManager.add({
         type: "warning",
         title: m(msg("Some attachments were not restored")),
         description: missingImageReasons.join(" "),
       });
+    }
+
+    if (entry.interruptedSend && flushComposerDraftStorage()) {
+      warnIfRemovalFailed(takeStashEntry(entry.id).durable);
     }
 
     if (promptChanged) {
@@ -696,8 +755,7 @@ export function useComposerStash(input: {
       return;
     }
     if (prompt.length === 0 && images.length === 0 && files.length === 0) {
-      const entries = usePromptStashStore.getState().entries;
-      const entry = entries.length === 1 ? entries[0] : undefined;
+      const entry = stashQueue.length === 1 ? stashQueue[0] : undefined;
       if (entry && !entry.pendingImageCount) {
         await restoreStashEntry(entry);
       } else {

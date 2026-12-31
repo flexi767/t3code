@@ -1,4 +1,7 @@
 {
+  "c375e123f19c3f47": "Avbruten sändning",
+  "0ffabc138dac2a88": "Meddelandet kan försvinna om appen startar om medan det skickas.",
+  "0c9f9e3c86db1484": ["Bifoga filerna på nytt innan du skickar: ", ["names"], "."],
   "aba00bc39c08e837": ["Redan tillagd på ", ["environments"]],
   "6b938dd7b55e7e27": ["Inte tillgänglig på ", ["environments"]],
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",

@@ -1,4 +1,7 @@
 {
+  "c375e123f19c3f47": "Przerwane wysyłanie",
+  "0ffabc138dac2a88": "Ta wiadomość może zostać utracona, jeśli aplikacja uruchomi się ponownie podczas wysyłania.",
+  "0c9f9e3c86db1484": ["Przed wysłaniem załącz ponownie te pliki: ", ["names"], "."],
   "aba00bc39c08e837": ["Już dodano w: ", ["environments"]],
   "6b938dd7b55e7e27": ["Niedostępne w: ", ["environments"]],
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",

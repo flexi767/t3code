@@ -1,4 +1,7 @@
 {
+  "c375e123f19c3f47": "Unterbrochener Versand",
+  "0ffabc138dac2a88": "Dieser Prompt kann verloren gehen, wenn die App während des Sendens neu startet.",
+  "0c9f9e3c86db1484": ["Hänge diese Dateien vor dem Senden erneut an: ", ["names"], "."],
   "aba00bc39c08e837": ["Bereits hinzugefügt auf ", ["environments"]],
   "6b938dd7b55e7e27": ["Nicht verfügbar auf ", ["environments"]],
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",

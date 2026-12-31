@@ -4969,6 +4969,14 @@ composerDraftLoadedState = partializeComposerDraftStoreState(composerDraftStore.
 
 export const useComposerDraftStore = composerDraftStore;
 
+export function flushComposerDraftStorage(): boolean {
+  try {
+    return composerDebouncedStorage.flush();
+  } catch {
+    return false;
+  }
+}
+
 export function subscribeComposerDraftModelReconciliation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly threadRefsAtom: Atom.Atom<ReadonlyArray<ScopedThreadRef>>;

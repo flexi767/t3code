@@ -1,4 +1,4 @@
-import { EnvironmentId, ForwardCompatibleArray } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ForwardCompatibleArray, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import {
   collectComposerContextReferences,
@@ -33,7 +33,11 @@ const StashEntrySchema = Schema.Struct({
   droppedImageNames: Schema.Array(Schema.String),
   unreadableImageNames: Schema.optionalKey(Schema.Array(Schema.String)),
   pendingImageCount: Schema.optionalKey(Schema.Number),
+  unavailableFileNames: Schema.optionalKey(Schema.Array(Schema.String)),
   records: Schema.optionalKey(ForwardCompatibleArray(ComposerContextRecord)),
+  interruptedSend: Schema.optionalKey(
+    Schema.Struct({ environmentId: EnvironmentId, threadId: ThreadId }),
+  ),
 });
 export type PromptStashEntry = typeof StashEntrySchema.Type;
 
@@ -240,6 +244,8 @@ function latestEntries(
 
 interface PromptStashStoreState {
   entries: ReadonlyArray<PromptStashEntry>;
+  sendingIds: ReadonlySet<string>;
+  finishSend: (entryId: string, keepForRecovery: boolean) => void;
   stashEntry: (entry: PromptStashEntry) => {
     /** True when the stash already holds MAX_STASH_ENTRIES; nothing was written. */
     full: boolean;
@@ -264,10 +270,23 @@ interface PromptStashStoreState {
 
 export const usePromptStashStore = create<PromptStashStoreState>()((set, get) => ({
   entries: [],
+  sendingIds: new Set(),
+  finishSend: (entryId, keepForRecovery) => {
+    if (!get().sendingIds.has(entryId)) return;
+    if (!keepForRecovery) get().takeEntry(entryId);
+    set((state) => {
+      const sendingIds = new Set(state.sendingIds);
+      sendingIds.delete(entryId);
+      return { sendingIds };
+    });
+  },
   stashEntry: (entry) => {
     const currentEntries = latestEntries(get().entries);
     // Never discard a stashed prompt to make room; the user decides what to remove.
-    if (currentEntries.length >= MAX_STASH_ENTRIES) {
+    if (
+      entry.interruptedSend === undefined &&
+      currentEntries.filter((candidate) => !candidate.interruptedSend).length >= MAX_STASH_ENTRIES
+    ) {
       return { full: true, written: false, durable: false };
     }
     const nextEntries = [entry, ...currentEntries];
@@ -279,7 +298,12 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
       endOwnEncoding(entry.id);
       return { full: false, written: false, durable: false };
     }
-    set(() => ({ entries: nextEntries }));
+    set((state) => ({
+      entries: nextEntries,
+      sendingIds: entry.interruptedSend
+        ? new Set(state.sendingIds).add(entry.id)
+        : state.sendingIds,
+    }));
     return { full: false, written: true, durable };
   },
   takeEntry: (entryId) => {
@@ -354,5 +378,5 @@ export const usePromptStashStore = create<PromptStashStoreState>()((set, get) =>
 
 export function writePromptStashStorageForTest(raw: string): void {
   baseStashStorage.setItem(PROMPT_STASH_STORAGE_KEY, raw);
-  usePromptStashStore.setState({ entries: latestEntries([]) });
+  usePromptStashStore.setState({ entries: latestEntries([]), sendingIds: new Set() });
 }
