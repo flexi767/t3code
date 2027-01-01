@@ -78,11 +78,18 @@ class T3KeyboardCommandsView(
   }
 
   private fun commandFor(event: KeyEvent): String? {
-    if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0 || !event.isCtrlPressed) {
-      return null
-    }
+    if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return null
     val shift = event.isShiftPressed
     val alt = event.isAltPressed
+    if (!event.isCtrlPressed) {
+      if (!shift || alt || event.isMetaPressed) return null
+      val command = when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "nextThreadTab"
+        else -> return null
+      }
+      return command.takeUnless { rootView.findFocus()?.onCheckIsTextEditor() == true }
+    }
     return when {
       shift && !alt -> shiftCommandFor(event.keyCode)
       alt && !shift -> altCommandFor(event.keyCode)
@@ -104,11 +111,6 @@ class T3KeyboardCommandsView(
   private fun plainCommandFor(keyCode: Int): String? =
     when (keyCode) {
       KeyEvent.KEYCODE_W -> "closeThreadTab"
-      KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> when {
-        rootView.findFocus()?.onCheckIsTextEditor() == true -> null
-        keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
-        else -> "nextThreadTab"
-      }
       in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> "thread.jump.${keyCode - KeyEvent.KEYCODE_1 + 1}"
       else -> null
     }

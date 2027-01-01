@@ -44,8 +44,8 @@ public final class T3KeyboardCommandsView: ExpoView {
     var commands = [
       enabledCommand("newTask", input: "n", modifiers: .command, action: #selector(newTask), title: "New Task"),
       enabledCommand("closeThreadTab", input: "w", modifiers: .command, action: #selector(closeThreadTab), title: "Close Thread Tab"),
-      enabledCommand("previousThreadTab", input: UIKeyCommand.inputLeftArrow, modifiers: .command, action: #selector(previousThreadTab), title: "Previous Thread Tab"),
-      enabledCommand("nextThreadTab", input: UIKeyCommand.inputRightArrow, modifiers: .command, action: #selector(nextThreadTab), title: "Next Thread Tab"),
+      enabledCommand("previousThreadTab", input: UIKeyCommand.inputLeftArrow, modifiers: .shift, action: #selector(previousThreadTab), title: "Previous Thread Tab"),
+      enabledCommand("nextThreadTab", input: UIKeyCommand.inputRightArrow, modifiers: .shift, action: #selector(nextThreadTab), title: "Next Thread Tab"),
       enabledCommand("focusSearch", input: "f", modifiers: .command, action: #selector(focusSearch), title: "Find"),
       isPad
         ? enabledCommand("commandPalette", input: "k", modifiers: .command, action: #selector(openCommandPalette), title: "Command Palette")

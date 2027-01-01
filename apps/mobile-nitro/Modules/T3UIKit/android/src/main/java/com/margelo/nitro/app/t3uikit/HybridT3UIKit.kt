@@ -1682,7 +1682,14 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
     )
 
     private fun hardwareCommandFor(event: KeyEvent): String? {
-      if (!event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed) {
+      if (!event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed) {
+        if (event.isShiftPressed) {
+          return when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> "nextThreadTab"
+            else -> null
+          }
+        }
         return when (event.keyCode) {
           KeyEvent.KEYCODE_DPAD_DOWN -> "paletteNext"
           KeyEvent.KEYCODE_DPAD_UP -> "palettePrevious"
@@ -1714,8 +1721,6 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         KeyEvent.KEYCODE_K -> "commandPalette"
         KeyEvent.KEYCODE_N -> "newTask"
         KeyEvent.KEYCODE_W -> "closeThreadTab"
-        KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
-        KeyEvent.KEYCODE_DPAD_RIGHT -> "nextThreadTab"
         KeyEvent.KEYCODE_F -> "focusSearch"
         KeyEvent.KEYCODE_LEFT_BRACKET -> "back"
         KeyEvent.KEYCODE_BACKSLASH -> "toggleSidebar"
