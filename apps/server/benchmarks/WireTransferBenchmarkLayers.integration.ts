@@ -338,7 +338,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         observe: Effect.die("the wire benchmark does not read host observations"),
         readDiskVolumes: Effect.succeed([]),
         pressure: Stream.never,
-        readPressure: Effect.succeed(CALM_HOST_PRESSURE),
+        readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, unmeasured: [] }),
       }),
     ),
     Layer.succeed(

@@ -30,7 +30,12 @@ const host = vi.hoisted(() => ({
   load: 0,
   loadFive: 0,
   loadFifteen: 0,
-  disk: { bavail: 512 * 1024 * 1024, blocks: 1024 * 1024 * 1024, bsize: 512 },
+  disk: { bavail: 512 * 1024 * 1024, blocks: 1024 * 1024 * 1024, bsize: 512 } as {
+    bavail: number;
+    blocks: number;
+    bsize: number;
+    frsize?: number;
+  },
   worktreesDisk: null as { bavail: number; blocks: number; bsize: number } | null,
   disksByPath: {} as Record<string, { bavail: number; blocks: number; bsize: number }>,
   hungStatfsPaths: new Set<string>(),
@@ -402,6 +407,18 @@ describe("HostResources.layer", () => {
       assert.strictEqual(snapshot.cpuCount, 8);
       assert.closeTo(snapshot.cpuUtilization ?? Number.NaN, 0.25, 1e-9);
       assert.strictEqual(snapshot.availableMemoryBytes, 2 * GiB);
+    }).pipe(Effect.provide(linuxHost(unlimitedCgroup))),
+  );
+
+  it.effect("measures a nearly full disk whose transfer size is larger than its blocks", () =>
+    Effect.gen(function* () {
+      setup();
+      host.disk = { bavail: GiB / 4096, blocks: (100 * GiB) / 4096, bsize: MiB, frsize: 4096 };
+      const snapshot = yield* read;
+      const pressure = yield* (yield* HostResources.HostResources).readPressure;
+
+      expect(snapshot).toMatchObject({ diskFreeBytes: GiB, diskTotalBytes: 100 * GiB });
+      expect(pressure.disk).toBe("severe");
     }).pipe(Effect.provide(linuxHost(unlimitedCgroup))),
   );
 
