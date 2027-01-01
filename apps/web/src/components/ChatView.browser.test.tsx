@@ -42,7 +42,7 @@ import {
   HTML_RENDER_SELECTION_SCRIPT,
   injectHtmlRenderBootstrap,
 } from "@t3tools/shared/htmlRender";
-import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
+import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -64,6 +64,8 @@ import {
 } from "~/hooks/useSettings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { dispatchMenuAction } from "~/shortcuts/dispatcher";
+import { openThreadTabs } from "~/state/openThreadTabs";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   composerFileNeedsReattach,
@@ -1374,6 +1376,68 @@ it("pastes oversized local files as path chips in full access and keeps the limi
   await expect
     .element(page.getByRole("button", { name: "Preview /tmp/Fight Night Round 3 (USA).7z" }))
     .not.toBeInTheDocument();
+});
+
+it("closes only the active thread tab on Mod+W or the Mac Close Window command", async () => {
+  const left = threadWithHistory("close-left", 1);
+  const current = threadWithHistory("close-current", 1);
+  const right = threadWithHistory("close-right", 1);
+  using _environment = installFakeEnvironment([left, current, right]);
+  const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
+  const previous = openThreadTabs.getSnapshot();
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => {
+    for (const tab of openThreadTabs.getSnapshot()) openThreadTabs.close(tab);
+    for (const tab of previous) openThreadTabs.open(tab);
+  });
+  for (const tab of previous) openThreadTabs.close(tab);
+  for (const thread of [left, current, right]) {
+    openThreadTabs.open({
+      environmentId: ENVIRONMENT_ID,
+      threadId: thread.id,
+      title: thread.title,
+    });
+  }
+  await page.viewport(1400, 900);
+  await using app = await openApp(path(current.id));
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const close = (target: Element, repeat = false) => {
+    const mac = isMacPlatform(navigator.platform);
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "w",
+        code: "KeyW",
+        metaKey: mac,
+        ctrlKey: !mac,
+        repeat,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  };
+  const ids = () => openThreadTabs.getSnapshot().map((tab) => tab.threadId);
+  const ref = scopeThreadRef(ENVIRONMENT_ID, current.id);
+  act(() => useRightPanelStore.getState().open(ref, "diff"));
+  const panel = () => document.querySelector("[data-active-tab='true']");
+  await vi.waitFor(() => expect(panel()).toHaveTextContent("Diff"));
+  close(panel()!);
+  await vi.waitFor(() => expect(panel()).toBeNull());
+  expect(ids()).toEqual([left.id, current.id, right.id]);
+  act(() => useRightPanelStore.getState().open(ref, "diff"));
+  await vi.waitFor(() => expect(panel()).toHaveTextContent("Diff"));
+  await userEvent.click(editor);
+  close(editor.element(), true);
+  expect(ids()).toEqual([left.id, current.id, right.id]);
+  close(editor.element());
+  expect(ids()).toEqual([left.id, right.id]);
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(right.id)));
+  await expect.element(editor).toBeVisible();
+  dispatchMenuAction("window.close");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(left.id)));
+  await expect.element(editor).toBeVisible();
+  close(editor.element());
+  expect(ids()).toEqual([left.id]);
 });
 
 it("opening the right panel keeps the chat on screen", async () => {

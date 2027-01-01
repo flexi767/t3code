@@ -1711,6 +1711,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       return when (event.keyCode) {
         KeyEvent.KEYCODE_K -> "commandPalette"
         KeyEvent.KEYCODE_N -> "newTask"
+        KeyEvent.KEYCODE_W -> "closeThreadTab"
         KeyEvent.KEYCODE_F -> "focusSearch"
         KeyEvent.KEYCODE_LEFT_BRACKET -> "back"
         KeyEvent.KEYCODE_BACKSLASH -> "toggleSidebar"

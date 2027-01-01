@@ -17,6 +17,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
+import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 
 export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
@@ -28,6 +29,10 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
     selectDetail({ name: "Thread", params: { environmentId, threadId } });
   const { environmentId, threadId, title } = current;
   const list = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
+  useHardwareKeyboardCommand(focused && list.length > 1 ? "closeThreadTab" : [], () => {
+    const next = tabs.close(current, { keepLast: true });
+    if (next) select(next);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only the focused route opens a tab
   useLayoutEffect(() => {
     if (focused) tabs.open({ environmentId, threadId, title });

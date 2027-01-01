@@ -18,6 +18,7 @@ import * as ElectronMenu from "../electron/ElectronMenu.ts";
 import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -223,6 +224,7 @@ const handleCheckForUpdatesClick = Effect.fn("desktop.menu.handleCheckForUpdates
 /** @public */
 export const make = Effect.gen(function* () {
   const electronMenu = yield* ElectronMenu.ElectronMenu;
+  const electronWindow = yield* ElectronWindow.ElectronWindow;
   const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
   const settings = yield* DesktopAppSettings.DesktopAppSettings;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -345,7 +347,17 @@ export const make = Effect.gen(function* () {
           },
           // Cmd/Ctrl+W belongs to the renderer's tab close; it must never close the window.
           environment.platform === "darwin"
-            ? { label: m(msg("Close Window")), click: (_item, window) => window?.close() }
+            ? {
+                label: m(msg("Close Window")),
+                click: (_item, window) => {
+                  const main = runSync(electronWindow.main);
+                  if (Option.isSome(main) && main.value === window) {
+                    main.value.webContents.send(MENU_ACTION_CHANNEL, "window.close");
+                  } else {
+                    window?.close();
+                  }
+                },
+              }
             : {
                 role: "quit",
                 label:

@@ -17,6 +17,7 @@ import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
 
 export function OpenThreadTabs({
   current,
@@ -29,6 +30,10 @@ export function OpenThreadTabs({
   const theme = useTheme();
   const { environmentId, threadId, title } = current;
   const list = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
+  useHardwareKeyboardCommand(list.length > 1 ? "closeThreadTab" : [], () => {
+    const next = tabs.close(current, { keepLast: true });
+    if (next) select(next);
+  });
   // Track the focused native detail route.
   useLayoutEffect(() => {
     tabs.open({ environmentId, threadId, title });

@@ -365,6 +365,8 @@ export function startAppServices(): AppRouter {
   // The desktop app sends these for macOS swipe gestures.
   registerMenuAction("navigation.back", () => navigateHistory("back"));
   registerMenuAction("navigation.forward", () => navigateHistory("forward"));
+  // A mounted main thread overrides the File menu's default window action.
+  registerMenuAction("window.close", () => window.close());
 
   if (isElectron) {
     syncDocumentElectronPlatformClasses(navigator.platform);

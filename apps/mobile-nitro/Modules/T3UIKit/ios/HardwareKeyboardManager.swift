@@ -52,6 +52,7 @@ public final class T3HardwareKeyboardManager {
 
     add("commandPalette", "k", .command, "Command Palette")
     add("newTask", "n", .command, "New Thread")
+    add("closeThreadTab", "w", .command, "Close Thread Tab")
     add("focusSearch", "f", .command, "Find")
     add("paletteNext", UIKeyCommand.inputDownArrow, [], "Next Result")
     add("palettePrevious", UIKeyCommand.inputUpArrow, [], "Previous Result")

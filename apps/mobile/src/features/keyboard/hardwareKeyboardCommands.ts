@@ -11,6 +11,7 @@ export type HardwareKeyboardCommand =
   | "palettePrevious"
   | "paletteDismiss"
   | "newTask"
+  | "closeThreadTab"
   | "focusSearch"
   | "back"
   | "files"

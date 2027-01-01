@@ -194,6 +194,8 @@ import {
   useState,
 } from "react";
 import { OpenThreadTabs } from "./chat/OpenThreadTabs";
+import { openThreadTabs } from "../state/openThreadTabs";
+import { buildThreadRouteParams } from "../threadRoutes";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -271,7 +273,12 @@ import { ComposerContextPermissions } from "./ComposerContextPermissions";
 import { makeWorkspaceFileDropHandlers } from "./chat/workspaceFileDrop";
 import { isEditableFocused } from "../lib/editableFocus";
 import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "../speech/voiceInputSession";
-import { DEFAULT_RESOLVED_KEYBINDINGS, isMacPlatform } from "@t3tools/shared/keybindings";
+import {
+  DEFAULT_RESOLVED_KEYBINDINGS,
+  isMacPlatform,
+  matchesKeybindingShortcut,
+  parseKeybindingShortcut,
+} from "@t3tools/shared/keybindings";
 import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybindings";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
@@ -529,6 +536,7 @@ const EMPTY_THREAD_CONTEXTS: ReadonlyArray<ThreadContextRecord> = [];
 const EMPTY_DEADLINES: ReadonlyArray<number> = [];
 
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
+const CLOSE_TAB_SHORTCUT = parseKeybindingShortcut("mod+w")!;
 
 type ChatViewProps =
   | {
@@ -3437,6 +3445,8 @@ export default function ChatView(props: ChatViewProps) {
     if (rightPanelTabsRef.current?.closeSelectedTabs()) return;
     if (activeRightPanelSurface) closeRightPanelSurface(activeRightPanelSurface);
   });
+  const tabThread =
+    !embedded && !backgroundThread && !poppedOut && isServerThread ? activeThreadRef : null;
 
   const findStepRef = useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
@@ -3458,8 +3468,28 @@ export default function ChatView(props: ChatViewProps) {
       ...rightPanelShortcuts,
       ...threadLifecycleShortcuts,
       "rightPanel.close": ({ event }) => {
+        if (event.repeat) return;
+        const inChat =
+          event.target instanceof Element &&
+          event.target.closest("[data-chat-column]") &&
+          !event.target.closest("[data-side-chat-pane]");
+        if (
+          tabThread &&
+          (!activeRightPanelSurface || inChat) &&
+          !rightPanelMaximized &&
+          matchesKeybindingShortcut(event, CLOSE_TAB_SHORTCUT, navigator.platform)
+        ) {
+          const next = openThreadTabs.close(tabThread, { keepLast: true });
+          if (next) {
+            void navigate({
+              to: "/$environmentId/$threadId",
+              params: buildThreadRouteParams(next),
+            });
+            return;
+          }
+        }
         if (!activeRightPanelSurface) return false;
-        if (!event.repeat) closeActiveRightPanelSurfaceStable();
+        closeActiveRightPanelSurfaceStable();
       },
       "thread.copyReference": ({ event }) => {
         if (!event.repeat) copyActiveThreadReference();
@@ -4317,8 +4347,8 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        {!embedded && !backgroundThread && !poppedOut && isServerThread && activeThreadRef ? (
-          <OpenThreadTabs current={{ ...activeThreadRef, title: activeThread.title }} />
+        {tabThread ? (
+          <OpenThreadTabs current={{ ...tabThread, title: activeThread.title }} />
         ) : null}
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas

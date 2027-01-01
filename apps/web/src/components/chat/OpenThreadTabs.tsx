@@ -8,6 +8,8 @@ import { XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
+import { registerMenuAction } from "~/shortcuts/dispatcher";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { openThreadTabs as tabs } from "~/state/openThreadTabs";
 import { environmentThreadShells } from "~/state/threads";
 import { sidebarRevealState } from "../sidebar/routeReveal";
@@ -81,10 +83,14 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
         : {}),
     });
   };
-  const close = () => {
+  const close = useStableCallback(() => {
     const next = tabs.close(tab);
     if (active && next) select(next);
-  };
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mouse drivers can invoke the macOS Close Window menu item directly
+  useLayoutEffect(() => {
+    if (active) return registerMenuAction("window.close", close);
+  }, [active, close]);
   return (
     <div
       ref={tabRef}

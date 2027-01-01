@@ -102,7 +102,9 @@ class T3KeyboardCommandsView(
     if (keyCode == KeyEvent.KEYCODE_O) "arrangeThreads" else null
 
   private fun plainCommandFor(keyCode: Int): String? =
-    if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9) {
+    if (keyCode == KeyEvent.KEYCODE_W) {
+      "closeThreadTab"
+    } else if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9) {
       "thread.jump.${keyCode - KeyEvent.KEYCODE_1 + 1}"
     } else {
       null

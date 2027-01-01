@@ -22,6 +22,7 @@ import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -63,6 +64,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 } satisfies ElectronApp.ElectronApp["Service"]);
 
 interface MenuServices {
+  readonly mainWindow?: Electron.BrowserWindow;
   readonly updates?: Partial<DesktopUpdates.DesktopUpdates["Service"]>;
   readonly showMessageBox?: (options: Electron.MessageBoxOptions) => Effect.Effect<number>;
 }
@@ -146,6 +148,8 @@ const configureMenu = (
 ) =>
   Effect.gen(function* () {
     const menu = yield* DesktopApplicationMenu.DesktopApplicationMenu;
+    if (services.mainWindow)
+      yield* (yield* ElectronWindow.ElectronWindow).setMain(services.mainWindow);
     yield* menu.configure;
   }).pipe(
     Effect.provide(
@@ -323,6 +327,38 @@ describe("DesktopApplicationMenu", () => {
     }),
   );
 
+  it.effect("routes Mac Close Window to the main tab strip and closes pop-outs directly", () =>
+    Effect.gen(function* () {
+      const template = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+      const send = vi.fn();
+      const close = vi.fn();
+      const main = {
+        isDestroyed: () => false,
+        webContents: { send },
+        close,
+      } as unknown as Electron.BrowserWindow;
+      yield* configureMenu(
+        yield* Deferred.make<string>(),
+        template,
+        { platform: "darwin" },
+        { mainWindow: main },
+      );
+      const file = (yield* Deferred.await(template)).find((item) => item.label === "File");
+      const item = Array.isArray(file?.submenu)
+        ? file.submenu.find((entry) => entry.label === "Close Window")
+        : undefined;
+      assert.isFunction(item?.click);
+      item?.click?.({} as Electron.MenuItem, main, {} as KeyboardEvent);
+      assert.deepEqual(send.mock.calls, [[MENU_ACTION_CHANNEL, "window.close"]]);
+      assert.equal(close.mock.calls.length, 0);
+      item?.click?.(
+        {} as Electron.MenuItem,
+        { close } as unknown as Electron.BrowserWindow,
+        {} as KeyboardEvent,
+      );
+      assert.equal(close.mock.calls.length, 1);
+    }),
+  );
   it.effect("never binds Cmd/Ctrl+W to closing the window", () =>
     Effect.gen(function* () {
       for (const platform of ["darwin", "linux", "win32"] as const) {

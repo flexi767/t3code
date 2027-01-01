@@ -30,7 +30,8 @@ export function createOpenThreadTabs(initial: readonly OpenThreadTab[] = []) {
         publish(next);
       }
     },
-    close(ref: ScopedThreadRef) {
+    close(ref: ScopedThreadRef, { keepLast = false } = {}) {
+      if (keepLast && tabs.length < 2) return;
       const index = indexOf(ref);
       if (index < 0) return;
       const next = [...tabs];
