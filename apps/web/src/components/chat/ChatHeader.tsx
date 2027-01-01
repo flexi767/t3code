@@ -15,7 +15,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon, PinIcon, PinOffIcon } from "lucide-react";
+import { ChevronDownIcon, PinIcon, PinOffIcon, PlusIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -38,7 +38,7 @@ import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
-import { primaryServerKeybindingsAtom } from "../../state/server";
+import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
@@ -47,7 +47,8 @@ import { compactSessionModel, sessionMachineLabel } from "../../lib/sessionLabel
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { openThreadGroupDialog } from "../ThreadGroupDialog";
+import { ProjectFavicon, ThreadGroupIcon } from "../ProjectFavicon";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -130,6 +131,11 @@ export const ChatHeader = memo(function ChatHeader({
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
   const [collapseParentTitle, setCollapseParentTitle] = useState(false);
   const activeThreadRef = scopeThreadRef(activeThreadEnvironmentId, activeThreadId);
+  const thread = useThreadShell(activeThreadRef);
+  const groupsEnabled = useAtomValue(
+    serverEnvironment.threadGroupsEnabledAtom(activeThreadEnvironmentId),
+  );
+  const group = thread?.group;
   const canOperateThread = useEnvironmentScope(
     activeThreadEnvironmentId,
     AuthOrchestrationOperateScope,
@@ -201,6 +207,8 @@ export const ChatHeader = memo(function ChatHeader({
   }, [
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- title, font and rename changes resize the breadcrumb text without resizing the list, so it re-measures
     activeProjectName,
+    group,
+    groupsEnabled,
     activeThreadTitle,
     activeThreadLinkOrigin,
     modelLabel,
@@ -255,7 +263,7 @@ export const ChatHeader = memo(function ChatHeader({
     });
   };
   const { pinThread, confirmAndUnpinThread } = useThreadActions();
-  const isPinned = useThreadShell(activeThreadRef)?.pinnedAt != null;
+  const isPinned = thread?.pinnedAt != null;
   const togglePin = () => {
     void (isPinned ? confirmAndUnpinThread(activeThreadRef) : pinThread(activeThreadRef)).then(
       (result) => {
@@ -405,41 +413,6 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
-        {originTitle !== null ? (
-          <>
-            <WorkspaceBreadcrumbItem className={cn(isServerThread && "pl-5")}>
-              <SharedTooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={originDescription ?? originTitle}
-                    onClick={onOpenOrigin}
-                    onContextMenu={handleOriginContextMenu}
-                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    data-abandons-rename
-                  />
-                }
-                label={originDescription ?? originTitle}
-              >
-                <WorkspaceBreadcrumbText
-                  aria-hidden
-                  dir={textDirection(originTitle)}
-                  className={collapseParentTitle ? "w-0" : undefined}
-                >
-                  {originTitle}
-                </WorkspaceBreadcrumbText>
-                {collapseParentTitle ? (
-                  <span aria-hidden data-parent-breadcrumb-ellipsis>
-                    ...
-                  </span>
-                ) : null}
-              </SharedTooltipTrigger>
-            </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
-              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
-            </WorkspaceBreadcrumbSeparator>
-          </>
-        ) : null}
         <WorkspaceBreadcrumbItem
           current
           className={isRenamingTitle ? "min-w-10 flex-1" : "min-w-10 flex-initial"}
@@ -537,6 +510,39 @@ export const ChatHeader = memo(function ChatHeader({
               <WorkspaceBreadcrumbText>{activeThreadTitle}</WorkspaceBreadcrumbText>
             </SharedTooltipTrigger>
           )}
+          {isServerThread &&
+          !isRenamingTitle &&
+          thread &&
+          groupsEnabled &&
+          (group || canOperateThread) ? (
+            <SharedTooltipTrigger
+              render={
+                <button
+                  type="button"
+                  aria-label={group?.name ?? gt`Add to group`}
+                  aria-haspopup="dialog"
+                  disabled={!canOperateThread}
+                  onClick={() => openThreadGroupDialog({ kind: "add", threads: [thread] })}
+                  className="mr-2 inline-flex h-6 max-w-[35%] shrink-0 items-center gap-1 rounded-sm px-1 text-xs text-muted-foreground enabled:cursor-pointer enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+              label={group?.name ?? gt`Add to group`}
+            >
+              {group ? (
+                <>
+                  <ThreadGroupIcon icon={group.icon} className="size-3.5 shrink-0" />
+                  <span
+                    className="truncate @max-[22rem]/header:hidden"
+                    dir={textDirection(group.name)}
+                  >
+                    {group.name}
+                  </span>
+                </>
+              ) : (
+                <PlusIcon aria-hidden className="size-3.5" />
+              )}
+            </SharedTooltipTrigger>
+          ) : null}
           {isServerThread && !isRenamingTitle && modelLabel ? (
             <SharedTooltipTrigger
               render={
@@ -590,6 +596,41 @@ export const ChatHeader = memo(function ChatHeader({
             </SharedTooltipTrigger>
           ) : null}
         </WorkspaceBreadcrumbItem>
+        {originTitle !== null ? (
+          <>
+            <WorkspaceBreadcrumbSeparator>
+              <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
+            </WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbItem className="shrink">
+              <SharedTooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={originDescription ?? originTitle}
+                    onClick={onOpenOrigin}
+                    onContextMenu={handleOriginContextMenu}
+                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    data-abandons-rename
+                  />
+                }
+                label={originDescription ?? originTitle}
+              >
+                <WorkspaceBreadcrumbText
+                  aria-hidden
+                  dir={textDirection(originTitle)}
+                  className={collapseParentTitle ? "w-0" : undefined}
+                >
+                  {originTitle}
+                </WorkspaceBreadcrumbText>
+                {collapseParentTitle ? (
+                  <span aria-hidden data-parent-breadcrumb-ellipsis>
+                    ...
+                  </span>
+                ) : null}
+              </SharedTooltipTrigger>
+            </WorkspaceBreadcrumbItem>
+          </>
+        ) : null}
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>

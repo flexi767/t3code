@@ -1,8 +1,33 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 const persisted = vi.hoisted(() => ({ title: "" }));
+const move = vi.hoisted(() => vi.fn());
+vi.mock(import("../../state/entities"), async (original) => ({
+  ...(await original()),
+  useThreadShell: vi.fn(() => null),
+}));
+vi.mock(import("../../state/server"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  const enabled = Atom.make(true);
+  return {
+    ...actual,
+    serverEnvironment: { ...actual.serverEnvironment, threadGroupsEnabledAtom: () => enabled },
+  };
+});
+vi.mock(import("../../state/threads"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    environmentThreadShells: {
+      ...actual.environmentThreadShells,
+      listedThreadGroupsAtom: Atom.make([{ id: "target", name: "Engineering" }]),
+    },
+  };
+});
 const openMenu = vi.hoisted(() => vi.fn());
 vi.mock(import("../../state/session"), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -13,7 +38,8 @@ vi.mock(import("../../state/use-orchestration-command"), async (importOriginal) 
   ...(await importOriginal()),
   useOrchestrationCommand: (() =>
     async ({ input }: { input: { title: string } }) => {
-      persisted.title = input.title;
+      if ("group" in input) move(input);
+      else persisted.title = input.title;
       return { _tag: "Success" };
     }) as never,
 }));
@@ -26,6 +52,9 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
 }));
 
 import { render } from "../../../test/render";
+import { makeThreadFixture } from "../../test-fixtures";
+import { useThreadShell } from "../../state/entities";
+import { ThreadGroupDialogHost } from "../ThreadGroupDialog";
 import { ChatHeader } from "./ChatHeader";
 import { OpenThreadTabs } from "./OpenThreadTabs";
 import { createSavedThreadTabs } from "../../state/openThreadTabs";
@@ -39,7 +68,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
   useEnvironmentMachine: () => "server" as const,
 }));
 
-function header(title: string) {
+function header(title: string, originTitle: string | null = null) {
   return (
     <>
       <ChatHeader
@@ -48,7 +77,7 @@ function header(title: string) {
         activeThreadTitle={title}
         isServerThread
         activeProject={null}
-        originTitle={null}
+        originTitle={originTitle}
         originDescription={null}
         onOpenOrigin={() => {}}
         rightPanelOpen={false}
@@ -101,6 +130,58 @@ it.each(["blur", "Enter"] as const)(
     expect(persisted.title).toBe("My edited title");
   },
 );
+
+it("moves the current thread by its group and creates a group from the plus button", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const thread = makeThreadFixture({
+    environmentId: EnvironmentId.make("environment"),
+    id: ThreadId.make("thread"),
+  });
+  const group = { id: "current", name: "Factory" };
+  const ui = () => (
+    <>
+      <div style={{ width: 950 }}>{header("Release", "Parent")}</div>
+      <ThreadGroupDialogHost />
+    </>
+  );
+  vi.mocked(useThreadShell).mockReturnValue({ ...thread, group });
+  try {
+    await using screen = await render(ui());
+    const title = screen.getByRole("heading").element().getBoundingClientRect();
+    const chip = screen.getByRole("button", { name: "Factory" }).element().getBoundingClientRect();
+    const parent = screen.getByRole("button", { name: "Parent" }).element().getBoundingClientRect();
+    expect(title.right).toBeLessThanOrEqual(chip.left);
+    expect(chip.right).toBeLessThan(parent.left);
+    await screen.getByRole("button", { name: "Factory" }).click();
+    await page.getByRole("button", { name: "Engineering" }).click();
+    expect(move).toHaveBeenCalledWith({
+      threadId: thread.id,
+      expectedGroup: group,
+      group: { id: "target", name: "Engineering" },
+    });
+    vi.mocked(useThreadShell).mockReturnValue({ ...thread, group: null });
+    await screen.rerender(
+      <>
+        {header("Ungrouped")}
+        <ThreadGroupDialogHost />
+      </>,
+    );
+    await screen.getByRole("button", { name: "Add to group" }).click();
+    await page.getByRole("textbox", { name: "Group name" }).fill("Operations");
+    await page.getByRole("button", { name: "Create group" }).click();
+    expect(move).toHaveBeenCalledWith({
+      threadId: thread.id,
+      expectedGroup: null,
+      group: { id: expect.any(String), name: "Operations" },
+    });
+  } finally {
+    vi.mocked(useThreadShell).mockReturnValue(null);
+  }
+});
 
 it("does not open the current thread's menu when the parent is right-clicked", async () => {
   openMenu.mockClear();
