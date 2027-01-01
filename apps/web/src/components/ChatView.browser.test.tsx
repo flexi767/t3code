@@ -1401,7 +1401,7 @@ function setupThreadTabs() {
   return { left, current, right, path, [Symbol.dispose]: () => cleanup.dispose() };
 }
 
-it("cycles open tabs in strip order with Mod+Arrow and preserves draft editing", async () => {
+it("cycles open tabs in strip order with Shift+Arrow and preserves draft selection", async () => {
   using tabs = setupThreadTabs();
   const { left, current, right, path } = tabs;
   openThreadTabs.move(
@@ -1414,8 +1414,17 @@ it("cycles open tabs in strip order with Mod+Arrow and preserves draft editing",
   const press = async (key: "ArrowLeft" | "ArrowRight") => {
     await expect.element(editor).toBeVisible();
     await userEvent.click(editor);
-    await userEvent.keyboard(`{ControlOrMeta>}{${key}}{/ControlOrMeta}`);
+    await userEvent.keyboard(`{Shift>}{${key}}{/Shift}`);
   };
+  await expect.element(editor).toBeVisible();
+  await userEvent.click(editor);
+  using _uploads = acceptAttachmentUploads();
+  const clipboardData = new DataTransfer();
+  clipboardData.items.add(new File([PNG], "tab.png", { type: "image/png" }));
+  editor
+    .element()
+    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  await expect.element(page.getByRole("img", { name: "tab.png" })).toBeVisible();
   await press("ArrowRight");
   await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(right.id)));
   await press("ArrowLeft");
@@ -1425,9 +1434,9 @@ it("cycles open tabs in strip order with Mod+Arrow and preserves draft editing",
   await expect.element(editor).toBeVisible();
   await userEvent.click(editor);
   await insertText("draft");
-  await userEvent.keyboard("{ControlOrMeta>}{ArrowLeft}{/ControlOrMeta}");
-  await insertText("my ");
-  await expect.element(editor).toHaveTextContent("my draft");
+  await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+  await insertText("ts");
+  await expect.element(editor).toHaveTextContent("drafts");
   expect(app.router.state.location.pathname).toBe(path(left.id));
 });
 

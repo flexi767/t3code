@@ -57,8 +57,8 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.previousTurn",
   "thread.nextTurn",
 ]);
-const PREVIOUS_TAB = parseKeybindingShortcut("mod+left")!;
-const NEXT_TAB = parseKeybindingShortcut("mod+right")!;
+const PREVIOUS_TAB = parseKeybindingShortcut("shift+left")!;
+const NEXT_TAB = parseKeybindingShortcut("shift+right")!;
 // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
 const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
 const OPEN_LAYER_EXCEPT_THREAD_DETAILS = `${OPEN_LAYER}:not([data-slot="popover-popup"][data-workspace-area="details"])`;
@@ -307,7 +307,9 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
         !context.terminalFocus &&
         !context.previewFocus &&
         !context.modelPickerOpen &&
-        (!context.editableFocus || (context.composerFocus && context.composerEmpty)) &&
+        // An attachment alone leaves the editor empty and Shift+Arrow free to switch tabs.
+        (!context.editableFocus ||
+          (context.composerFocus && doc.activeElement?.textContent === "")) &&
         !doc.querySelector(OPEN_LAYER) &&
         !doc.activeElement?.closest(
           "[data-right-panel-tabbar], [data-right-panel-surface-content]",
