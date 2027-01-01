@@ -1,10 +1,19 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { serverEnvironment } from "../../state/server";
+import { useEnvironmentScope } from "../../state/session";
+import { environmentThreadShells } from "../../state/threads";
+import { appAtomRegistry } from "../../state/atom-registry";
+import * as Dialog from "../../components/ui/Dialog";
+import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
+import { addThreadToNewGroup, joinThreadGroup } from "./threadGroupActions";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   openThreadTabs as tabs,
   type OpenThreadTab,
 } from "@t3tools/client-runtime/state/open-thread-tabs";
 import { useIsFocused } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
@@ -12,6 +21,7 @@ import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspace
 
 export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
   const gt = useGT();
+  const m = useMessages();
   const focused = useIsFocused();
   const selectDetail = useSelectWorkspaceDetail();
   const select = ({ environmentId, threadId }: OpenThreadTab) =>
@@ -22,46 +32,84 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
   useLayoutEffect(() => {
     if (focused) tabs.open({ environmentId, threadId, title });
   }, [focused, environmentId, threadId, title]);
-  if (list.length < 2) return null;
+  const thread = useAtomValue(environmentThreadShells.quietThreadShellAtom(current));
+  const enabled = useAtomValue(serverEnvironment.threadGroupsEnabledAtom(environmentId));
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const group = thread?.group;
+  const showGroup = thread && enabled && (group || canOperate);
+  if (list.length < 2 && !showGroup) return null;
+  const action = group
+    ? gt({ context: "submenu, moves a thread into another thread group" })`Move to group`
+    : gt({ context: "submenu, adds a thread to a thread group" })`Add to group`;
+  const chooseGroup = () => {
+    if (!thread || !canOperate) return;
+    const groups = appAtomRegistry
+      .get(environmentThreadShells.listedThreadGroupsAtom)
+      .filter((g) => g.id !== group?.id);
+    void Dialog.choose(action, [
+      { text: gt`New group…`, onPress: () => addThreadToNewGroup(thread, m) },
+      ...groups.map((g) => ({ text: g.name, onPress: () => joinThreadGroup(thread, g.id, m) })),
+    ]);
+  };
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
-      contentContainerStyle={{ paddingHorizontal: 8, gap: 4 }}
-    >
-      {list.map((tab) => {
-        const active = scopedThreadKey(tab) === scopedThreadKey(current);
-        return (
-          <View
-            key={scopedThreadKey(tab)}
-            className={active ? "flex-row rounded-lg bg-foreground/10" : "flex-row"}
+    <View className="flex-row items-center">
+      {list.length > 1 ? (
+        <View className="flex-1">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{ paddingHorizontal: 8, gap: 4 }}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: active }}
-              className="max-w-44 justify-center pl-3"
-              onPress={() => select(tab)}
-              onLongPress={() => tabs.move(tab, list[0]!)}
-            >
-              <AppText textRole="footnote" numberOfLines={1}>
-                {tab.title}
-              </AppText>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${gt`Close`} ${tab.title}`}
-              className="size-11 items-center justify-center"
-              onPress={() => {
-                const next = tabs.close(tab);
-                if (active && next) select(next);
-              }}
-            >
-              <AppText textRole="body">×</AppText>
-            </Pressable>
-          </View>
-        );
-      })}
-    </ScrollView>
+            {list.map((tab) => {
+              const active = scopedThreadKey(tab) === scopedThreadKey(current);
+              return (
+                <View
+                  key={scopedThreadKey(tab)}
+                  className={active ? "flex-row rounded-lg bg-foreground/10" : "flex-row"}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    className="max-w-44 justify-center pl-3"
+                    onPress={() => select(tab)}
+                    onLongPress={() => tabs.move(tab, list[0]!)}
+                  >
+                    <AppText textRole="footnote" numberOfLines={1}>
+                      {tab.title}
+                    </AppText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${gt`Close`} ${tab.title}`}
+                    className="size-11 items-center justify-center"
+                    onPress={() => {
+                      const next = tabs.close(tab);
+                      if (active && next) select(next);
+                    }}
+                  >
+                    <AppText textRole="body">×</AppText>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </ScrollView>
+        </View>
+      ) : null}
+      {showGroup ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={group?.name ?? action}
+          disabled={!canOperate}
+          onPress={chooseGroup}
+          className="h-11 min-w-11 max-w-40 flex-row items-center justify-center gap-1 px-2"
+        >
+          {group?.icon ? <ThreadGroupIcon icon={group.icon} size={16} /> : null}
+          <AppText textRole={group ? "footnote" : "body"} numberOfLines={1} className="shrink">
+            {group?.name ?? "+"}
+          </AppText>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
