@@ -57,6 +57,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { openThreadTabs } from "../state/openThreadTabs";
 import { OpenThreadTabs } from "./chat/OpenThreadTabs";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
@@ -361,6 +362,109 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
+
+it("places a pinned grouped thread at the top from search and repeated tab clicks", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const proj = project("web");
+  const target = {
+    ...threadShell(proj.id, 0),
+    id: ThreadId.make("import:claudeAgent:example"),
+    title: "t3code",
+    group: { id: "pinned", name: "T3 Code" },
+    pinnedAt: "2026-01-01T00:00:00.000Z",
+  };
+  const threads = Array.from({ length: 60 }, (_, index) => ({
+    ...threadShell(proj.id, index + 1),
+    pinnedAt: "2026-02-01T00:00:00.000Z",
+  }));
+  vi.mocked(useProjects).mockReturnValue([proj]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([...threads, target]);
+  vi.mocked(useThreadRouteTarget).mockRestore();
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+  stack.defer(() => {
+    vi.mocked(useProjects).mockRestore();
+    vi.mocked(useQuietThreadShells).mockRestore();
+    vi.mocked(useServerConfigEnvironmentIds).mockRestore();
+  });
+  const previousTabs = new Set(openThreadTabs.getSnapshot().map(scopedThreadKey));
+  stack.defer(() => {
+    for (const tab of openThreadTabs.getSnapshot()) {
+      if (!previousTabs.has(scopedThreadKey(tab))) openThreadTabs.close(tab);
+    }
+  });
+  const reveal = { observedKey: null, pendingKey: null };
+  function Workspace() {
+    const route = useThreadRouteTarget();
+    const current =
+      route?.kind === "server" && route.threadRef.threadId === target.id ? target : threads[0]!;
+    return (
+      <SidebarProvider>
+        <div className="flex h-[360px] w-64 shrink-0 flex-col">
+          <Sidebar routeReveal={reveal} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <OpenThreadTabs
+            current={{
+              environmentId: current.environmentId,
+              threadId: current.id,
+              title: current.title,
+            }}
+          />
+        </div>
+      </SidebarProvider>
+    );
+  }
+  const root = createRootRoute({ component: Workspace });
+  const router = createRouter({
+    routeTree: root.addChildren([
+      createRoute({ getParentRoute: () => root, path: "/$environmentId/$threadId" }),
+    ]),
+    history: createMemoryHistory({ initialEntries: ["/local/thread-1"] }),
+    disableGlobalCatchBoundary: true,
+  });
+  await using screen = await render(
+    <I18nProvider>
+      <RouterProvider router={router} />
+    </I18nProvider>,
+    { router: false },
+  );
+  const row = () =>
+    screen.container.querySelector<HTMLElement>(
+      '[data-sidebar-row="local:import:claudeAgent:example"]',
+    )!;
+  const viewport = () => row().closest<HTMLElement>("[data-slot=scroll-area-viewport]")!;
+  const atTop = async () => {
+    await expect.poll(() => row()?.getAttribute("aria-current")).toBe("page");
+    await expect
+      .poll(() =>
+        Math.abs(row().getBoundingClientRect().top - viewport().getBoundingClientRect().top - 8),
+      )
+      .toBeLessThanOrEqual(8);
+  };
+  await expect.poll(row).toBeTruthy();
+  expect(row().getBoundingClientRect().top).toBeGreaterThan(
+    viewport().getBoundingClientRect().bottom,
+  );
+  await screen.getByRole("combobox", { name: "Search threads" }).fill("t3code");
+  await screen.getByRole("option", { name: /t3code/ }).click();
+  await atTop();
+  const tab = (title: string) =>
+    page.elementLocator(
+      screen.container.querySelector(`[draggable=true] > button[aria-label="${title}"]`)!,
+    );
+  viewport().scrollTop = 0;
+  await expect.poll(() => row().closest("ul")?.style.marginBottom).toBe("");
+  await tab("t3code").click();
+  await atTop();
+  await tab("Thread 1").click();
+  await expect.poll(() => row().getAttribute("aria-current")).not.toBe("page");
+  await tab("t3code").click();
+  await atTop();
+});
 
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads

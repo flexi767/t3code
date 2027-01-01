@@ -10,6 +10,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
 import { openThreadTabs as tabs } from "~/state/openThreadTabs";
 import { environmentThreadShells } from "~/state/threads";
+import { sidebarRevealState } from "../sidebar/routeReveal";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 let draggedTab: OpenThreadTab | null = null;
@@ -72,7 +73,13 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
     return observeResize(element.parentElement, reveal);
   }, [active]);
   const select = (target: OpenThreadTab) => {
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(target) });
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(target),
+      ...(target === tab
+        ? { state: sidebarRevealState(scopedThreadKey(target)), replace: active }
+        : {}),
+    });
   };
   const close = () => {
     const next = tabs.close(tab);

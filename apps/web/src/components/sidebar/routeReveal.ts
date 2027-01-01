@@ -1,5 +1,6 @@
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
+import { randomUUID } from "~/lib/utils";
 import { observeResize } from "~/lib/observeResize";
 
 import {
@@ -7,12 +8,24 @@ import {
   type VisibleThreadListThread,
 } from "@t3tools/client-runtime/state/thread-list";
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    sidebarReveal?: { threadKey: string; id: string };
+  }
+}
+
+// Re-selecting the same tab or search result must also reveal it.
+export function sidebarRevealState(threadKey: string) {
+  return { sidebarReveal: { threadKey, id: randomUUID() } };
+}
+
 // AppSidebarLayout owns this so drawer and Settings remounts preserve the chosen project scope.
 // Only route changes may widen that scope; scroll position is lost on remount.
 // Leaving Settings commits the router's location before its matches, briefly hiding thread params.
 // Ignore null keys so the same thread does not look new during that gap.
 export interface SidebarRouteReveal {
   observedKey: string | null;
+  observedRequest?: string;
   pendingKey: string | null;
   // A draft's first send names its thread without navigating; the user is not looking for it.
   pendingInPlace?: boolean;
@@ -32,9 +45,34 @@ function pendingSidebarRouteReveal(
   return reveal.pendingKey;
 }
 
-// Makes the open thread scroll into view again, also when the route does not change.
-export function repeatSidebarRouteReveal(reveal: SidebarRouteReveal): void {
-  reveal.observedKey = null;
+// Near the end of the list, reserve only the missing scroll range. Release it once
+// the user scrolls back into the list or leaves this thread.
+function alignSidebarRow(row: HTMLElement) {
+  const viewport = row.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
+  const list = row.closest("ul");
+  if (!viewport || !list) return;
+  // Keep the title clear of the 0.75rem fade at the top.
+  const top =
+    viewport.scrollTop +
+    row.getBoundingClientRect().top -
+    viewport.getBoundingClientRect().top -
+    12;
+  const end = viewport.scrollHeight - viewport.clientHeight;
+  if (top <= end) {
+    viewport.scrollTop = top;
+    return;
+  }
+  list.style.marginBottom = `${Math.ceil(top - end)}px`;
+  viewport.scrollTop = top;
+  const release = () => {
+    viewport.removeEventListener("scroll", onScroll);
+    list.style.removeProperty("margin-bottom");
+  };
+  const onScroll = () => {
+    if (viewport.scrollTop <= end) release();
+  };
+  viewport.addEventListener("scroll", onScroll);
+  return release;
 }
 
 function completeSidebarRouteReveal(reveal: SidebarRouteReveal): void {
@@ -48,7 +86,17 @@ export function useActiveRowReveal(
   reveal: SidebarRouteReveal,
   routeKey: string | null,
   inPlace = false,
+  requestId?: string,
 ) {
+  const releaseRoom = useRef<(() => void) | undefined>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- remove temporary scroll space and its listener when navigating away
+  useLayoutEffect(() => {
+    if (requestId === undefined) return;
+    return () => {
+      releaseRoom.current?.();
+      releaseRoom.current = undefined;
+    };
+  }, [requestId]);
   const mountRevealOwed = useRef(true);
   pendingSidebarRouteReveal(reveal, routeKey, inPlace);
   // Returns a ref cleanup while it waits on a hidden row, so an unmount releases the wait.
@@ -58,7 +106,7 @@ export function useActiveRowReveal(
     const revealInPlace = reveal.pendingKey === rowKey && reveal.pendingInPlace === true;
     // A row under the pointer was just clicked, so it is in view. Both cases skip the scroll,
     // so settle them before measuring: this runs mid-commit, where a measure forces layout.
-    if (revealInPlace || row.matches(":hover")) {
+    if (revealInPlace || (requestId === undefined && row.matches(":hover"))) {
       completeSidebarRouteReveal(reveal);
       mountRevealOwed.current = false;
       return undefined;
@@ -77,7 +125,7 @@ export function useActiveRowReveal(
       frameId = null;
       if (!row.isConnected) return;
       if (reveal.pendingKey !== rowKey && !mountRevealOwed.current) return;
-      if (row.matches(":hover")) {
+      if (requestId === undefined && row.matches(":hover")) {
         completeSidebarRouteReveal(reveal);
         mountRevealOwed.current = false;
         return;
@@ -100,7 +148,8 @@ export function useActiveRowReveal(
       completeSidebarRouteReveal(reveal);
       mountRevealOwed.current = false;
       // Keyboard activation can come from a focused row scrolled out of view.
-      row.scrollIntoView({ block: "nearest" });
+      if (requestId !== undefined) releaseRoom.current = alignSidebarRow(row);
+      else row.scrollIntoView({ block: "nearest" });
     };
     // Defer out of React's commit phase so layout runs once before paint rather than forcing
     // a synchronous reflow mid-commit, while still revealing content-visibility:auto rows.
@@ -119,6 +168,7 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly reveal: SidebarRouteReveal;
   readonly routeKey: string | null;
   readonly routeKeyInPlace: boolean;
+  readonly requestId?: string | undefined;
   readonly isSearching: boolean;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
@@ -126,6 +176,10 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
 }): { readonly pendingKey: string | null; readonly hiddenThread: T | null } {
   const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
     input;
+  if (input.requestId !== undefined && reveal.observedRequest !== input.requestId) {
+    reveal.observedRequest = input.requestId;
+    reveal.observedKey = null;
+  }
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
   const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
