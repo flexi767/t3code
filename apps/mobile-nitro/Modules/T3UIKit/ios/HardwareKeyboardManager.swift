@@ -53,6 +53,8 @@ public final class T3HardwareKeyboardManager {
     add("commandPalette", "k", .command, "Command Palette")
     add("newTask", "n", .command, "New Thread")
     add("closeThreadTab", "w", .command, "Close Thread Tab")
+    add("previousThreadTab", UIKeyCommand.inputLeftArrow, .command, "Previous Thread Tab")
+    add("nextThreadTab", UIKeyCommand.inputRightArrow, .command, "Next Thread Tab")
     add("focusSearch", "f", .command, "Find")
     add("paletteNext", UIKeyCommand.inputDownArrow, [], "Next Result")
     add("palettePrevious", UIKeyCommand.inputUpArrow, [], "Previous Result")
@@ -79,6 +81,9 @@ public final class T3HardwareKeyboardManager {
     guard listener != nil, let command = sender as? UIKeyCommand,
       let id = command.propertyList as? String, enabledCommands.contains(id)
     else { return false }
+    if id == "previousThreadTab" || id == "nextThreadTab", activeFirstResponder() is UITextInput {
+      return false
+    }
     if id == "commandPalette" || id == "paletteNext" || id == "palettePrevious"
       || id == "paletteSubmit" || id == "paletteDismiss",
       let input = activeFirstResponder() as? UITextInput,

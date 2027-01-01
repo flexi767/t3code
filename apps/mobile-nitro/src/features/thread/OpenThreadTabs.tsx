@@ -8,6 +8,7 @@ import { ThreadGroupIcon } from "../home/ThreadGroupEditSheet.tsx";
 import { addThreadToNewGroup, joinThreadGroup } from "../home/threadGroupActions.ts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  THREAD_TAB_COMMANDS,
   openThreadTabs as tabs,
   type OpenThreadTab,
 } from "@t3tools/client-runtime/state/open-thread-tabs";
@@ -30,8 +31,11 @@ export function OpenThreadTabs({
   const theme = useTheme();
   const { environmentId, threadId, title } = current;
   const list = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
-  useHardwareKeyboardCommand(list.length > 1 ? "closeThreadTab" : [], () => {
-    const next = tabs.close(current, { keepLast: true });
+  useHardwareKeyboardCommand(list.length > 1 ? THREAD_TAB_COMMANDS : [], (command) => {
+    const next =
+      command === "closeThreadTab"
+        ? tabs.close(current, { keepLast: true })
+        : tabs.adjacent(current, command === "previousThreadTab" ? -1 : 1);
     if (next) select(next);
   });
   // Track the focused native detail route.

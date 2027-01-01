@@ -1,6 +1,13 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "../environment/scoped.ts";
 
+export const THREAD_TAB_COMMANDS = [
+  "closeThreadTab",
+  "previousThreadTab",
+  "nextThreadTab",
+] as const;
+export type ThreadTabCommand = (typeof THREAD_TAB_COMMANDS)[number];
+
 export type OpenThreadTab = ScopedThreadRef & { readonly title: string };
 
 // Tabs hold references only. Changing their order or closing one never mutates a thread.
@@ -21,6 +28,11 @@ export function createOpenThreadTabs(initial: readonly OpenThreadTab[] = []) {
       };
     },
     getSnapshot: () => tabs,
+    adjacent(ref: ScopedThreadRef, direction: -1 | 1) {
+      const index = indexOf(ref);
+      if (index < 0 || tabs.length < 2) return;
+      return tabs[(index + direction + tabs.length) % tabs.length];
+    },
     open(tab: OpenThreadTab) {
       const index = indexOf(tab);
       if (index < 0) publish([...tabs, tab]);

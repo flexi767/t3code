@@ -45,7 +45,7 @@ class MainActivity : NitroActivity() {
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-    if (HybridT3UIKit.handleHardwareKeyEvent(event)) return true
+    if (HybridT3UIKit.handleHardwareKeyEvent(event, currentFocus)) return true
     return super.dispatchKeyEvent(event)
   }
 

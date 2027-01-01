@@ -102,12 +102,15 @@ class T3KeyboardCommandsView(
     if (keyCode == KeyEvent.KEYCODE_O) "arrangeThreads" else null
 
   private fun plainCommandFor(keyCode: Int): String? =
-    if (keyCode == KeyEvent.KEYCODE_W) {
-      "closeThreadTab"
-    } else if (keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9) {
-      "thread.jump.${keyCode - KeyEvent.KEYCODE_1 + 1}"
-    } else {
-      null
+    when (keyCode) {
+      KeyEvent.KEYCODE_W -> "closeThreadTab"
+      KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> when {
+        rootView.findFocus()?.onCheckIsTextEditor() == true -> null
+        keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
+        else -> "nextThreadTab"
+      }
+      in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> "thread.jump.${keyCode - KeyEvent.KEYCODE_1 + 1}"
+      else -> null
     }
 }
 

@@ -27,6 +27,10 @@ public final class T3KeyboardCommandsView: ExpoView {
   public override var inputView: UIView? { shortcutInputView }
 
   public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(previousThreadTab) || action == #selector(nextThreadTab),
+       window?.t3FirstResponder is UITextInput {
+      return false
+    }
     if action == #selector(openCommandPalette) || action == #selector(paletteNext) || action == #selector(palettePrevious) || action == #selector(paletteDismiss),
        let input = window?.t3FirstResponder as? UITextInput,
        input.markedTextRange != nil {
@@ -40,6 +44,8 @@ public final class T3KeyboardCommandsView: ExpoView {
     var commands = [
       enabledCommand("newTask", input: "n", modifiers: .command, action: #selector(newTask), title: "New Task"),
       enabledCommand("closeThreadTab", input: "w", modifiers: .command, action: #selector(closeThreadTab), title: "Close Thread Tab"),
+      enabledCommand("previousThreadTab", input: UIKeyCommand.inputLeftArrow, modifiers: .command, action: #selector(previousThreadTab), title: "Previous Thread Tab"),
+      enabledCommand("nextThreadTab", input: UIKeyCommand.inputRightArrow, modifiers: .command, action: #selector(nextThreadTab), title: "Next Thread Tab"),
       enabledCommand("focusSearch", input: "f", modifiers: .command, action: #selector(focusSearch), title: "Find"),
       isPad
         ? enabledCommand("commandPalette", input: "k", modifiers: .command, action: #selector(openCommandPalette), title: "Command Palette")
@@ -152,6 +158,8 @@ public final class T3KeyboardCommandsView: ExpoView {
 
   @objc private func newTask() { emit("newTask") }
   @objc private func closeThreadTab() { emit("closeThreadTab") }
+  @objc private func previousThreadTab() { emit("previousThreadTab") }
+  @objc private func nextThreadTab() { emit("nextThreadTab") }
   @objc private func openCommandPalette() { emit("commandPalette") }
   @objc private func paletteNext() { emit("paletteNext") }
   @objc private func palettePrevious() { emit("palettePrevious") }

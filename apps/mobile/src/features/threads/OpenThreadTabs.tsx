@@ -9,6 +9,7 @@ import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
 import { addThreadToNewGroup, joinThreadGroup } from "./threadGroupActions";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  THREAD_TAB_COMMANDS,
   openThreadTabs as tabs,
   type OpenThreadTab,
 } from "@t3tools/client-runtime/state/open-thread-tabs";
@@ -29,8 +30,11 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
     selectDetail({ name: "Thread", params: { environmentId, threadId } });
   const { environmentId, threadId, title } = current;
   const list = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
-  useHardwareKeyboardCommand(focused && list.length > 1 ? "closeThreadTab" : [], () => {
-    const next = tabs.close(current, { keepLast: true });
+  useHardwareKeyboardCommand(focused && list.length > 1 ? THREAD_TAB_COMMANDS : [], (command) => {
+    const next =
+      command === "closeThreadTab"
+        ? tabs.close(current, { keepLast: true })
+        : tabs.adjacent(current, command === "previousThreadTab" ? -1 : 1);
     if (next) select(next);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only the focused route opens a tab

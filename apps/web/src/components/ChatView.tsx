@@ -194,6 +194,7 @@ import {
   useState,
 } from "react";
 import { OpenThreadTabs } from "./chat/OpenThreadTabs";
+import { sidebarRevealState } from "./sidebar/routeReveal";
 import { openThreadTabs } from "../state/openThreadTabs";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundThread";
@@ -3450,6 +3451,17 @@ export default function ChatView(props: ChatViewProps) {
 
   const findStepRef = useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
+    selectAdjacentTab: (direction) => {
+      if (!tabThread || rightPanelMaximized) return false;
+      const next = openThreadTabs.adjacent(tabThread, direction);
+      if (!next) return false;
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(next),
+        state: sidebarRevealState(scopedThreadKey(next)),
+      });
+      return true;
+    },
     embedded,
     composerElement: composerOverlayElement,
     keybindings,

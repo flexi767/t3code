@@ -1,4 +1,5 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+import { matchesKeybindingShortcut, parseKeybindingShortcut } from "@t3tools/shared/keybindings";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -56,6 +57,8 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.previousTurn",
   "thread.nextTurn",
 ]);
+const PREVIOUS_TAB = parseKeybindingShortcut("mod+left")!;
+const NEXT_TAB = parseKeybindingShortcut("mod+right")!;
 // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
 const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
 const OPEN_LAYER_EXCEPT_THREAD_DETAILS = `${OPEN_LAYER}:not([data-slot="popover-popup"][data-workspace-area="details"])`;
@@ -144,6 +147,7 @@ interface ChatShortcutsInput {
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
   readonly closeThreadFind: () => void;
+  readonly selectAdjacentTab?: (direction: -1 | 1) => boolean;
   readonly commands: ChatShortcutCommands;
   /** Handles commands not in `commands`, such as project scripts. */
   readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
@@ -285,6 +289,37 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
             input.fallback(candidate) !== undefined,
       readContext: getShortcutContext,
     });
+    if (
+      !command &&
+      !inSideChatPane &&
+      input.selectAdjacentTab &&
+      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      !event.isComposing &&
+      event.keyCode !== 229 &&
+      matchesKeybindingShortcut(
+        event,
+        event.key === "ArrowLeft" ? PREVIOUS_TAB : NEXT_TAB,
+        navigator.platform,
+      )
+    ) {
+      const context = getShortcutContext();
+      if (
+        !context.terminalFocus &&
+        !context.previewFocus &&
+        !context.modelPickerOpen &&
+        (!context.editableFocus || (context.composerFocus && context.composerEmpty)) &&
+        !doc.querySelector(OPEN_LAYER) &&
+        !doc.activeElement?.closest(
+          "[data-right-panel-tabbar], [data-right-panel-surface-content]",
+        ) &&
+        !resolveShortcutCommand(event, keybindings, { context }) &&
+        input.selectAdjacentTab(event.key === "ArrowLeft" ? -1 : 1)
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (!command || (inSideChatPane && !SIDE_CHAT_PANE_COMMANDS.has(command))) return;
     if (isRightPanelShortcutBlockedByContextMenu(command)) return;
     if (

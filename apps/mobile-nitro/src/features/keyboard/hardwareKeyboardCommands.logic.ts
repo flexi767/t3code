@@ -1,3 +1,4 @@
+import type { ThreadTabCommand } from "@t3tools/client-runtime/state/open-thread-tabs";
 import { createThreadJumpHints } from "@t3tools/client-runtime/thread-jump-hints";
 import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
@@ -12,7 +13,7 @@ export type HardwareKeyboardCommand =
   | "paletteSubmit"
   | "paletteDismiss"
   | "newTask"
-  | "closeThreadTab"
+  | ThreadTabCommand
   | "focusSearch"
   | "back"
   | "agents"

@@ -1,4 +1,5 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadTabCommand } from "@t3tools/client-runtime/state/open-thread-tabs";
 import type { ThreadJumpKeybindingCommand } from "@t3tools/contracts/keybindings";
 import { use, useEffect } from "react";
 
@@ -11,7 +12,7 @@ export type HardwareKeyboardCommand =
   | "palettePrevious"
   | "paletteDismiss"
   | "newTask"
-  | "closeThreadTab"
+  | ThreadTabCommand
   | "focusSearch"
   | "back"
   | "files"

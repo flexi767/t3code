@@ -1378,14 +1378,14 @@ it("pastes oversized local files as path chips in full access and keeps the limi
     .not.toBeInTheDocument();
 });
 
-it("closes only the active thread tab on Mod+W or the Mac Close Window command", async () => {
+function setupThreadTabs() {
+  const cleanup = new DisposableStack();
   const left = threadWithHistory("close-left", 1);
   const current = threadWithHistory("close-current", 1);
   const right = threadWithHistory("close-right", 1);
-  using _environment = installFakeEnvironment([left, current, right]);
+  cleanup.use(installFakeEnvironment([left, current, right]));
   const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
   const previous = openThreadTabs.getSnapshot();
-  using cleanup = new DisposableStack();
   cleanup.defer(() => {
     for (const tab of openThreadTabs.getSnapshot()) openThreadTabs.close(tab);
     for (const tab of previous) openThreadTabs.open(tab);
@@ -1398,6 +1398,42 @@ it("closes only the active thread tab on Mod+W or the Mac Close Window command",
       title: thread.title,
     });
   }
+  return { left, current, right, path, [Symbol.dispose]: () => cleanup.dispose() };
+}
+
+it("cycles open tabs in strip order with Mod+Arrow and preserves draft editing", async () => {
+  using tabs = setupThreadTabs();
+  const { left, current, right, path } = tabs;
+  openThreadTabs.move(
+    scopeThreadRef(ENVIRONMENT_ID, right.id),
+    scopeThreadRef(ENVIRONMENT_ID, left.id),
+  );
+  await page.viewport(1400, 900);
+  await using app = await openApp(path(current.id));
+  const editor = page.getByTestId("composer-editor");
+  const press = async (key: "ArrowLeft" | "ArrowRight") => {
+    await expect.element(editor).toBeVisible();
+    await userEvent.click(editor);
+    await userEvent.keyboard(`{ControlOrMeta>}{${key}}{/ControlOrMeta}`);
+  };
+  await press("ArrowRight");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(right.id)));
+  await press("ArrowLeft");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(current.id)));
+  await press("ArrowLeft");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(left.id)));
+  await expect.element(editor).toBeVisible();
+  await userEvent.click(editor);
+  await insertText("draft");
+  await userEvent.keyboard("{ControlOrMeta>}{ArrowLeft}{/ControlOrMeta}");
+  await insertText("my ");
+  await expect.element(editor).toHaveTextContent("my draft");
+  expect(app.router.state.location.pathname).toBe(path(left.id));
+});
+
+it("closes only the active thread tab on Mod+W or the Mac Close Window command", async () => {
+  using tabs = setupThreadTabs();
+  const { left, current, right, path } = tabs;
   await page.viewport(1400, 900);
   await using app = await openApp(path(current.id));
   const editor = page.getByTestId("composer-editor");

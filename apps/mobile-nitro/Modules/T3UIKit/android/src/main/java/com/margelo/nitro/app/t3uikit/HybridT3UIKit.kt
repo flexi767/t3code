@@ -152,7 +152,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
 
       val dialog = object : BottomSheetDialog(activity) {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-          if (handleHardwareKeyEvent(event)) return true
+          if (handleHardwareKeyEvent(event, currentFocus)) return true
           return super.dispatchKeyEvent(event)
         }
       }
@@ -1630,12 +1630,14 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
 
     private var jumpModifierReported = false
 
-    fun handleHardwareKeyEvent(event: KeyEvent): Boolean {
+    fun handleHardwareKeyEvent(event: KeyEvent, focus: View?): Boolean {
       trackJumpModifier(event)
       if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return false
       val callback = hardwareCommandCallback ?: return false
       if (enabledHardwareCommands.isEmpty()) return false
       val command = hardwareCommandFor(event) ?: return false
+      if ((command == "previousThreadTab" || command == "nextThreadTab") &&
+        focus?.onCheckIsTextEditor() == true) return false
       if (!enabledHardwareCommands.contains(command)) return false
       callback.callAndForget(command)
       return true
@@ -1712,6 +1714,8 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
         KeyEvent.KEYCODE_K -> "commandPalette"
         KeyEvent.KEYCODE_N -> "newTask"
         KeyEvent.KEYCODE_W -> "closeThreadTab"
+        KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "nextThreadTab"
         KeyEvent.KEYCODE_F -> "focusSearch"
         KeyEvent.KEYCODE_LEFT_BRACKET -> "back"
         KeyEvent.KEYCODE_BACKSLASH -> "toggleSidebar"
