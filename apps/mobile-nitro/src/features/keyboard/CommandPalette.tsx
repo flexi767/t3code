@@ -71,6 +71,7 @@ import {
   activeNavigationRouteAtom,
   canToggleActiveInspector,
   canToggleActiveSidebar,
+  openActiveTabDetail,
   openAppLink,
   openNewChatWithDraft,
   openTabDetail,
@@ -622,7 +623,7 @@ function OpenCommandPaletteContent() {
           kind: "action",
           title: m(msg("Share with guest")),
           searchTerms: ["share", "guest", "invite", "link", "teammate"],
-          run: () => openTabDetail("Chats", "ThreadGuestShare", activeThreadRef),
+          run: () => openActiveTabDetail("ThreadGuestShare", activeThreadRef),
         });
       }
       if (
@@ -637,7 +638,7 @@ function OpenCommandPaletteContent() {
           title: m(msg("Move to project…")),
           searchTerms: ["move", "project", "workspace", "folder"],
           run: () =>
-            openTabDetail("Chats", "ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
+            openActiveTabDetail("ThreadWorkspace", { ...activeThreadRef, mode: "project" }),
         });
       }
     }
