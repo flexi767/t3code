@@ -60,11 +60,12 @@ async function openSearchApp(
     recent: screen.getByRole("listbox", { name: "Recent searches" }),
     clearHistory: screen.getByRole("button", { name: "Clear search history" }),
     clearSearch: screen.getByRole("button", { name: "Clear thread search" }),
+    threads: screen.getByTestId("sidebar-row-card"),
   };
 }
 
 it("returns to the thread list after opening a result", async () => {
-  const { app, router, search, results } = await openSearchApp();
+  const { app, router, search, results, threads } = await openSearchApp();
   await using _app = app;
   await userEvent.fill(search, "search-");
   await expect.element(results.getByRole("option")).toHaveLength(2);
@@ -84,6 +85,9 @@ it("returns to the thread list after opening a result", async () => {
     expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${second.id}`);
   });
   expect(useSearchQueryHistoryStore.getState().queries[0]).toBe("search-second");
+
+  await expect.element(search).toHaveValue("");
+  await expect.element(threads).toHaveLength(2);
 });
 
 it("finds threads by the project group's name their rows show", async () => {
@@ -110,11 +114,20 @@ it("finds threads by the project group's name their rows show", async () => {
 });
 
 it("reopens and clears recent searches", async () => {
-  const { app, search, results, recent, clearSearch, clearHistory } = await openSearchApp([
+  const { app, search, results, recent, clearSearch, clearHistory, threads } = await openSearchApp([
     "search-",
   ]);
   await using _app = app;
   await expect.element(recent).not.toBeInTheDocument();
+
+  // Tabbing through the empty field leaves the threads in the Tab order.
+  page.getByRole("combobox", { name: "Filters" }).element().focus();
+  await userEvent.tab({ shift: true });
+  await expect.element(search).toHaveFocus();
+  await expect.element(threads).toHaveLength(2);
+  await userEvent.keyboard("{Tab}{Tab}{Tab}");
+  await expect.element(threads.first()).toHaveFocus();
+
   await search.click();
   const saved = recent.getByRole("option", { name: "search-", exact: true });
   await expect.element(saved).toBeVisible();
@@ -123,6 +136,7 @@ it("reopens and clears recent searches", async () => {
   await expect.element(search).toHaveValue("");
   await expect.element(recent).not.toBeInTheDocument();
   await expect.element(search).not.toHaveFocus();
+  await expect.element(threads).toHaveLength(2);
   await search.click();
   await expect.element(recent.getByRole("option", { name: "no matching thread" })).toBeVisible();
   await saved.click();
@@ -137,8 +151,10 @@ it("reopens and clears recent searches", async () => {
   await expect.element(saved).toHaveLength(1);
   await userEvent.keyboard("{ArrowDown}{Enter}");
   await expect.element(search).toHaveValue("search-");
-  await userEvent.keyboard("{Escape}");
-  await expect.element(recent).not.toBeInTheDocument();
+  await userEvent.fill(search, "s");
+  await userEvent.keyboard("{Backspace}");
+  await expect.element(search).toHaveValue("");
+  await expect.element(threads).toHaveLength(2);
   await search.click();
   await expect.element(saved).toBeVisible();
   await userEvent.keyboard("{Escape}");
