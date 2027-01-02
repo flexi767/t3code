@@ -1,14 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
-import { environmentThreadShells } from "../../state/threads.ts";
+import { environmentThreadShells, shownConnectionPhaseAtom } from "../../state/threads.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { chooseOption } from "../../ui/uikit.ts";
 import { ThreadGroupIcon } from "../home/ThreadGroupEditSheet.tsx";
 import { addThreadToNewGroup, joinThreadGroup } from "../home/threadGroupActions.ts";
+import { Icon } from "../../ui/Icon.tsx";
+import { unsentDraftKeysAtom } from "../../state/threadRun.ts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   THREAD_TAB_COMMANDS,
+  THREAD_TAB_STATUS_TEXT,
+  resolveThreadTabStatus,
   openThreadTabs as tabs,
   type OpenThreadTab,
 } from "@t3tools/client-runtime/state/open-thread-tabs";
@@ -16,9 +20,55 @@ import { msg } from "gt-i18n";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { ScrollView, ScrollViewContent, Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
-import { Pressable } from "../../ui/Pressable.tsx";
+import { AccessibilityTitle, Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands.ts";
+
+function TabStatus({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
+  const m = useMessages();
+  const phase = useAtomValue(shownConnectionPhaseAtom(tab.environmentId));
+  const hasDraft = useAtomValue(unsentDraftKeysAtom, (keys) => keys.includes(scopedThreadKey(tab)));
+  const status = useAtomValue(environmentThreadShells.threadShellAtom(tab), (thread) =>
+    resolveThreadTabStatus(thread, active, phase),
+  );
+  const theme = useTheme();
+  const color = status === "failed" ? theme.danger : status === "done" ? theme.done : theme.working;
+  return (
+    <View layout={{ width: 30, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 2 }}>
+      {status ? (
+        <>
+          <AccessibilityTitle title={m(THREAD_TAB_STATUS_TEXT[status])} />
+          {status === "approval" || status === "limited" || status === "offline" ? (
+            <Icon
+              name={
+                status === "approval"
+                  ? "exclamationmark.shield.fill"
+                  : status === "limited"
+                    ? "pause"
+                    : "wifi.slash"
+              }
+              size={13}
+              color={status === "offline" ? theme.muted : theme.warningForeground}
+            />
+          ) : (
+            <View layout={{ width: 6, height: 6 }} style={{ background: color, cornerRadius: 3 }} />
+          )}
+          {status === "input" ? (
+            <Text fontSize={12} color={color}>
+              ?
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+      {hasDraft ? (
+        <>
+          <AccessibilityTitle title={m(msg("Draft"))} />
+          <Icon name="pencil" size={12} color={theme.warningForeground} />
+        </>
+      ) : null}
+    </View>
+  );
+}
 
 export function OpenThreadTabs({
   current,
@@ -84,17 +134,25 @@ export function OpenThreadTabs({
                     }}
                   >
                     <Pressable
-                      layout={{ maxWidth: 180, paddingLeft: 12, justifyContent: "center" }}
+                      layout={{
+                        maxWidth: 180,
+                        paddingLeft: 12,
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                      }}
                       onPress={() => select(tab)}
                       onLongPress={() => tabs.move(tab, list[0]!)}
                     >
                       <Text
+                        layout={{ flexShrink: 1 }}
                         fontSize={13}
                         color={active ? theme.foreground : theme.muted}
                         numberOfLines={1}
                       >
                         {tab.title}
                       </Text>
+                      <TabStatus tab={tab} active={active} />
                     </Pressable>
                     <Pressable
                       accessibilityTitle={`${m(msg("Close"))} ${tab.title}`}

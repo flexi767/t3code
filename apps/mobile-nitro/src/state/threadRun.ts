@@ -435,7 +435,7 @@ function exitQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
   moveDraftAttachments(editKey, key, ref.environmentId);
 }
 
-const unsentDraftKeysAtom = Atom.make((get) => {
+export const unsentDraftKeysAtom = Atom.make((get) => {
   if (!get(composerDraftsReadyAtom) || !get(reviewCommentsReadyAtom)) return [];
   const keys = new Set([
     ...get(draftAttachmentKeysAtom),

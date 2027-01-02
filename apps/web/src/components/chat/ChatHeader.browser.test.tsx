@@ -51,6 +51,11 @@ vi.mock(import("~/hooks/useThreadActionMenu"), () => ({
   }),
 }));
 
+import * as Atom from "effect/reactivity/Atom";
+import { previewThreads } from "@t3tools/client-runtime/thread-row-preview-threads";
+import { environmentThreadShells } from "../../state/threads";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { render } from "../../../test/render";
 import { makeThreadFixture } from "../../test-fixtures";
 import { useThreadShell } from "../../state/entities";
@@ -212,13 +217,29 @@ it("does not open the current thread's menu when the parent is right-clicked", a
   expect(openMenu).toHaveBeenLastCalledWith("thread");
 });
 
-it("fits tabs before scrolling and keeps the model and machine next to the thread title", async () => {
+it("updates tab indicators without shifting titles and fits tabs before scrolling", async () => {
   using stack = new DisposableStack();
   const style = document.createElement("style");
   style.textContent = appCss;
   document.head.append(style);
   stack.defer(() => style.remove());
   const environmentId = EnvironmentId.make("environment");
+  const visitedAt = "2026-06-02T00:00:00.000Z";
+  const samples = previewThreads({
+    environmentId,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    now: Date.parse(visitedAt),
+    random: null,
+  }).map(({ thread }) => thread);
+  const shells = [0, 1, 2, 6, 3, 7].map((index) => Atom.make(samples[index]!));
+  const byId = new Map(
+    shells.map((shell, index) => [ThreadId.make(`benchmark-${index + 1}`), shell]),
+  );
+  const readShell = environmentThreadShells.threadShellAtom;
+  const spy = vi
+    .spyOn(environmentThreadShells, "threadShellAtom")
+    .mockImplementation((ref) => byId.get(ref.threadId) ?? readShell(ref));
+  stack.defer(() => spy.mockRestore());
   const [provider] = deriveProviderInstanceEntries([
     {
       instanceId: ProviderInstanceId.make("codex"),
@@ -266,7 +287,9 @@ it("fits tabs before scrolling and keeps the model and machine next to the threa
             modelLabel="GPT-6.3 Astra"
           />
         </header>
-        <OpenThreadTabs current={{ environmentId, threadId, title }} />
+        <AppAtomRegistryProvider>
+          <OpenThreadTabs current={{ environmentId, threadId, title }} />
+        </AppAtomRegistryProvider>
       </div>
     );
   };
@@ -276,6 +299,43 @@ it("fits tabs before scrolling and keeps the model and machine next to the threa
   await expect.element(screen.getByText("M5")).toBeVisible();
   const tab = screen.container.querySelector<HTMLElement>("[draggable=true]")!;
   const strip = tab.parentElement!;
+  const buttons = Array.from(
+    strip.querySelectorAll<HTMLButtonElement>("[draggable=true] > button:last-child"),
+  );
+  expect(buttons.map((button) => button.getAttribute("aria-description"))).toEqual([
+    "Working",
+    "Needs your input",
+    "Done",
+    "Failed",
+    "Needs approval",
+    null,
+  ]);
+  expect(buttons[1]!.textContent).toContain("?");
+  const labelWidth = buttons[1]!.firstElementChild!.clientWidth;
+  const draft = { environmentId, threadId: ThreadId.make("benchmark-2") };
+  const drafts = useComposerDraftStore.getState();
+  stack.defer(() => drafts.setPrompt(draft, ""));
+  drafts.setPrompt(draft, "Follow up");
+  const failure = samples[6]!;
+  appAtomRegistry.set(shells[3]!, {
+    ...failure,
+    runtime: { ...failure.runtime!, lastErrorClass: "usage_limit" },
+  });
+  appAtomRegistry.set(shells[0]!, { ...samples[0]!, connectionPhase: "offline" });
+  await vi.waitFor(() => {
+    expect(buttons[0]!.getAttribute("aria-description")).toBe("Offline");
+    expect(buttons[1]!.getAttribute("aria-description")).toBe("Needs your input · Unsent draft");
+    expect(buttons[3]!.getAttribute("aria-description")).toBe("Usage limit reached");
+  });
+  expect(buttons[1]!.firstElementChild!.clientWidth).toBe(labelWidth);
+  drafts.setPrompt(draft, "");
+  appAtomRegistry.set(shells[1]!, { ...samples[0]!, title: samples[1]!.title });
+  appAtomRegistry.set(shells[2]!, { ...samples[2]!, lastVisitedAt: visitedAt });
+  await vi.waitFor(() => {
+    expect(buttons[1]!.getAttribute("aria-description")).toBe("Working");
+    expect(buttons[2]!.hasAttribute("aria-description")).toBe(false);
+  });
+  expect(buttons[1]!.firstElementChild!.clientWidth).toBe(labelWidth);
   const wide = tab.clientWidth;
   expect(screen.container.querySelector("[data-parent-breadcrumb-ellipsis]")).toBeNull();
   const title = screen.getByRole("heading").element().getBoundingClientRect();

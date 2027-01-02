@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
-import { createOpenThreadTabs } from "./openThreadTabs.ts";
+import { createOpenThreadTabs, resolveThreadTabStatus } from "./openThreadTabs.ts";
 import { threadGroupEditTargets } from "./threadGroups.ts";
 import { sortActiveThreadsByOrderKey } from "./threadSort.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
@@ -25,12 +25,48 @@ import {
 } from "./threadList.ts";
 
 const NOW = "2026-06-02T00:00:00.000Z";
-const [pinned, active, working, settledOpen, settledOther] = previewThreads({
+const previews = previewThreads({
   environmentId: EnvironmentId.make("environment-1"),
   providerInstanceId: ProviderInstanceId.make("codex"),
   now: Date.parse(NOW),
   random: null,
 }).map((sample) => ({ ...sample.thread, pinnedAt: null, settledOverride: null }));
+
+const [pinned, active, working, settledOpen, settledOther] = previews;
+
+it("shows unanswered questions and failures on tabs, and clears only unread completions on visit", () => {
+  const [running, question, done, approval, , , failed] = previews;
+  expect(resolveThreadTabStatus(running!, false)).toBe("working");
+  expect(resolveThreadTabStatus(question!, true)).toBe("input");
+  expect(resolveThreadTabStatus({ ...running!, pendingSubagentRequest: "user_input" }, false)).toBe(
+    "input",
+  );
+  expect(resolveThreadTabStatus(approval!, false)).toBe("approval");
+  expect(resolveThreadTabStatus({ ...running!, pendingSubagentRequest: "approval" }, true)).toBe(
+    "approval",
+  );
+  expect(resolveThreadTabStatus(running!, false, "reconnecting")).toBe("offline");
+  expect(resolveThreadTabStatus(done!, false, "offline")).toBe("offline");
+  expect(resolveThreadTabStatus(null, false, "error")).toBe("offline");
+  expect(
+    resolveThreadTabStatus(
+      { ...failed!, runtime: { ...failed!.runtime!, lastErrorClass: "usage_limit" } },
+      false,
+    ),
+  ).toBe("limited");
+  expect(resolveThreadTabStatus(done!, false)).toBe("done");
+  expect(resolveThreadTabStatus(done!, true)).toBeNull();
+  expect(resolveThreadTabStatus({ ...done!, lastVisitedAt: NOW }, false)).toBeNull();
+  expect(
+    resolveThreadTabStatus(
+      { ...done!, latestRun: { ...done!.latestRun!, status: "cancelled" } },
+      false,
+    ),
+  ).toBeNull();
+  expect(resolveThreadTabStatus(failed!, false)).toBe("failed");
+  expect(resolveThreadTabStatus({ ...failed!, lastVisitedAt: NOW }, true)).toBe("failed");
+  expect(resolveThreadTabStatus({ ...failed!, runtime: running!.runtime }, false)).toBe("working");
+});
 
 it("offers the matching pin action in the title menu only for eligible threads", () => {
   const thread = active!;

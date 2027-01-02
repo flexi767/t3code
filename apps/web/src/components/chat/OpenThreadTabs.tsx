@@ -1,10 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { OpenThreadTab } from "@t3tools/client-runtime/state/open-thread-tabs";
-import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import {
+  type OpenThreadTab,
+  THREAD_TAB_STATUS_TEXT,
+  resolveThreadTabStatus,
+} from "@t3tools/client-runtime/state/open-thread-tabs";
+import { useThreadHasUnsentDraft } from "~/composerDraftStore";
+import { environmentPresentations } from "~/state/presentation";
+import { useUiStateStore } from "~/uiStateStore";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
-import { XIcon } from "lucide-react";
+import { useGT, useMessages } from "gt-react";
+import { PauseIcon, PencilIcon, ShieldAlertIcon, WifiOffIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
@@ -62,9 +68,20 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
 function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const shell = useAtomValue(environmentThreadShells.quietThreadShellAtom(tab));
-  const label = shell?.title || tab.title || gt`Thread`;
-  const working = shell && isThreadWorking(shell);
+  const m = useMessages();
+  const key = scopedThreadKey(tab);
+  const localVisit = useUiStateStore((state) => state.threadLastVisitedAtById[key]);
+  const shell = environmentThreadShells.threadShellAtom(tab);
+  const label = useAtomValue(shell, (thread) => thread?.title) || tab.title || gt`Thread`;
+  const phase = useAtomValue(environmentPresentations.connectionPhaseAtom(tab.environmentId));
+  const hasDraft = useThreadHasUnsentDraft(tab);
+  const status = useAtomValue(shell, (thread) =>
+    resolveThreadTabStatus(thread, active, phase, localVisit),
+  );
+  const statusLabel = status ? m(THREAD_TAB_STATUS_TEXT[status]) : undefined;
+  const description = hasDraft
+    ? [statusLabel, gt`Unsent draft`].filter(Boolean).join(" · ")
+    : statusLabel;
   const tabRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the current tab visible in the horizontal scroller
   useLayoutEffect(() => {
@@ -126,21 +143,36 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
         <XIcon className="size-3" />
       </button>
       <SharedTooltipTrigger
-        label={label}
+        label={description ? `${label} · ${description}` : label}
         render={
           <button
             type="button"
             aria-current={active ? "page" : undefined}
             aria-label={label}
+            aria-description={description}
             className="flex h-6 min-w-0 flex-auto items-center gap-1 pr-1"
             onClick={() => select(tab)}
           >
             <span className="truncate">{label}</span>
-            <span
-              className="size-1.5 shrink-0 rounded-full bg-info"
-              style={{ visibility: working ? "visible" : "hidden" }}
-              aria-label={gt`Working`}
-            />
+            <span aria-hidden="true" className="inline-flex w-6 shrink-0 items-center gap-px">
+              {status === "approval" ? (
+                <ShieldAlertIcon className="size-3 text-warning-foreground" />
+              ) : status === "limited" ? (
+                <PauseIcon className="size-3 fill-current text-warning-foreground" />
+              ) : status === "offline" ? (
+                <WifiOffIcon className="size-3 text-muted-foreground" />
+              ) : (
+                status && (
+                  <span
+                    className={`size-1.5 rounded-full ${status === "failed" ? "bg-error" : status === "done" ? "bg-success" : "bg-info"}`}
+                  />
+                )
+              )}
+              {status === "input" && (
+                <span className="text-2xs leading-none font-bold text-info">?</span>
+              )}
+              {hasDraft && <PencilIcon className="size-2.5 text-warning-foreground" />}
+            </span>
           </button>
         }
       />

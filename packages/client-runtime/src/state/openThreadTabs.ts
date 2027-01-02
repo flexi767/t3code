@@ -1,4 +1,9 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { msg } from "gt-i18n";
+import type { EnvironmentThreadShell } from "./models.ts";
+import { THREAD_STATUS_TEXT } from "./threadActivityAnnouncement.ts";
+import { isThreadWorking } from "./threadInbox.ts";
+import { hasUnseenCompletion, resolveThreadRequest } from "./threadStatus.ts";
 import { scopedThreadKey } from "../environment/scoped.ts";
 
 export const THREAD_TAB_COMMANDS = [
@@ -9,6 +14,46 @@ export const THREAD_TAB_COMMANDS = [
 export type ThreadTabCommand = (typeof THREAD_TAB_COMMANDS)[number];
 
 export type OpenThreadTab = ScopedThreadRef & { readonly title: string };
+
+export const THREAD_TAB_STATUS_TEXT = {
+  ...THREAD_STATUS_TEXT,
+  limited: msg("Usage limit reached"),
+  offline: msg({ context: "connection status" })`Offline`,
+};
+
+export function resolveThreadTabStatus(
+  thread: EnvironmentThreadShell | null,
+  active: boolean,
+  connection: EnvironmentThreadShell["connectionPhase"] = thread?.connectionPhase,
+  localLastVisitedAt?: string,
+) {
+  // A disconnected host can still have a cached shell claiming a run is working.
+  if (
+    connection === "offline" ||
+    connection === "reconnecting" ||
+    connection === "error" ||
+    connection === "unsupported"
+  ) {
+    return "offline";
+  }
+  if (!thread) return null;
+  const request = resolveThreadRequest(thread);
+  if (request === "input" || request === "approval") return request;
+  if (isThreadWorking(thread)) return "working";
+  if (thread.runtime?.status === "failed" || thread.latestRun?.status === "failed") {
+    return thread.runtime?.lastErrorClass === "usage_limit" ? "limited" : "failed";
+  }
+  if (
+    active ||
+    thread.latestRun?.status !== "completed" ||
+    thread.source.latestRunPermissionDenied ||
+    request
+  ) {
+    return null;
+  }
+  const { latestRun, source, lastVisitedAt = localLastVisitedAt } = thread;
+  return hasUnseenCompletion({ latestRun, source, lastVisitedAt }) ? "done" : null;
+}
 
 // Tabs hold references only. Changing their order or closing one never mutates a thread.
 export function createOpenThreadTabs(initial: readonly OpenThreadTab[] = []) {

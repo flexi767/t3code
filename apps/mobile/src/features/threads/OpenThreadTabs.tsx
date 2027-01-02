@@ -2,24 +2,82 @@ import { useAtomValue } from "@effect/atom-react";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
-import { environmentThreadShells } from "../../state/threads";
+import { environmentThreadShells, shownConnectionPhaseAtom } from "../../state/threads";
 import { appAtomRegistry } from "../../state/atom-registry";
 import * as Dialog from "../../components/ui/Dialog";
 import { ThreadGroupIcon } from "./ThreadGroupEditSheet";
 import { addThreadToNewGroup, joinThreadGroup } from "./threadGroupActions";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { unsentComposerDraftKeysAtom } from "../../state/use-composer-drafts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   THREAD_TAB_COMMANDS,
+  THREAD_TAB_STATUS_TEXT,
+  resolveThreadTabStatus,
   openThreadTabs as tabs,
   type OpenThreadTab,
 } from "@t3tools/client-runtime/state/open-thread-tabs";
 import { useIsFocused } from "@react-navigation/native";
-import { useGT, useMessages } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
 import { useHardwareKeyboardCommand } from "../keyboard/hardwareKeyboardCommands";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
+
+function TabStatus({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
+  const m = useMessages();
+  const phase = useAtomValue(shownConnectionPhaseAtom(tab.environmentId));
+  const hasDraft = useAtomValue(unsentComposerDraftKeysAtom, (keys) =>
+    keys.includes(scopedThreadKey(tab)),
+  );
+  const status = useAtomValue(environmentThreadShells.threadShellAtom(tab), (thread) =>
+    resolveThreadTabStatus(thread, active, phase),
+  );
+  return (
+    <View className="w-8 shrink-0 flex-row items-center gap-0.5">
+      {status === "approval" || status === "limited" || status === "offline" ? (
+        <SymbolView
+          name={
+            status === "approval"
+              ? "exclamationmark.shield.fill"
+              : status === "limited"
+                ? "pause.fill"
+                : "wifi.slash"
+          }
+          size={13}
+          accessibilityLabel={m(THREAD_TAB_STATUS_TEXT[status])}
+          tintColorClassName={
+            status === "offline" ? "accent-foreground-muted" : "accent-warning-foreground"
+          }
+        />
+      ) : status ? (
+        <AppText
+          accessibilityLabel={m(THREAD_TAB_STATUS_TEXT[status])}
+          className={
+            status === "failed"
+              ? "text-danger-foreground"
+              : status === "done"
+                ? "text-adaptive-emerald-700-300"
+                : "text-adaptive-sky-600-400"
+          }
+          textRole="footnote"
+          numberOfLines={1}
+        >
+          {status === "input" ? "•?" : "•"}
+        </AppText>
+      ) : null}
+      {hasDraft ? (
+        <SymbolView
+          name="pencil"
+          size={12}
+          accessibilityLabel={m(msg("Draft"))}
+          tintColorClassName="accent-warning-foreground"
+        />
+      ) : null}
+    </View>
+  );
+}
 
 export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
   const gt = useGT();
@@ -80,13 +138,14 @@ export function OpenThreadTabs({ current }: { current: OpenThreadTab }) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    className="max-w-44 justify-center pl-3"
+                    className="max-w-44 flex-row items-center gap-1 pl-3"
                     onPress={() => select(tab)}
                     onLongPress={() => tabs.move(tab, list[0]!)}
                   >
-                    <AppText textRole="footnote" numberOfLines={1}>
+                    <AppText textRole="footnote" numberOfLines={1} className="shrink">
                       {tab.title}
                     </AppText>
+                    <TabStatus tab={tab} active={active} />
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
