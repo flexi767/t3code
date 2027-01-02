@@ -74,6 +74,10 @@ export function AssistantSelectionToolbar({
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
+  const autoCite = useEffectEvent(
+    (citation: AssistantCitation, anchor: AssistantCitationSourceAnchor) =>
+      !hiddenThread && !backgroundThread && onCite?.(citation, { ...anchor, automatic: true }),
+  );
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
     const toolbar = toolbarRef.current;
     if (!toolbar || event.isComposing || event.defaultPrevented) return;
@@ -139,7 +143,7 @@ export function AssistantSelectionToolbar({
   useEffect(() => {
     if (!viewport) return;
     const clear = () => setSelection(null);
-    const update = (releaseX: number | null, touchClearance: number) => {
+    const update = (releaseX: number | null, touchClearance: number, mouseRelease: boolean) => {
       const nativeSelection = view.getSelection();
       const captured = captureAssistantTextSelection(viewport, nativeSelection);
       const messageId = captured?.source.dataset.assistantCitationSource;
@@ -180,14 +184,27 @@ export function AssistantSelectionToolbar({
         clear();
         return;
       }
+      const sourceAnchor = { source: captured.source, range: captured.range, viewport };
+      const citation: AssistantCitation = {
+        version: 1,
+        ...threadRef,
+        messageId: MessageId.make(messageId),
+        ...captured.selector,
+      };
+      // Only a fresh mouse selection should take focus. Touch handles and restored selections keep the menu.
+      if (
+        mouseRelease &&
+        citation.text.length <= ASSISTANT_CITATION_MAX_TEXT_LENGTH &&
+        autoCite(citation, sourceAnchor)
+      ) {
+        actionsRef.current?.cancel();
+        nativeSelection?.removeAllRanges();
+        clear();
+        return;
+      }
       setSelection({
-        sourceAnchor: { source: captured.source, range: captured.range, viewport },
-        citation: {
-          version: 1,
-          ...threadRef,
-          messageId: MessageId.make(messageId),
-          ...captured.selector,
-        },
+        sourceAnchor,
+        citation,
         placement: {
           // The toolbar may cover the composer to stay below text at the end of the timeline.
           bounds: {
@@ -215,7 +232,6 @@ export function AssistantSelectionToolbar({
       element: viewport,
       getActionElement: () => toolbarRef.current,
       restoreAfterScroll: true,
-      immediateMultiClick: true,
       canHandleTouchSelection: (target) =>
         isElementOfAnyWindow(target) &&
         !target.closest("a, button, img, [role=button]") &&

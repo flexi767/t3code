@@ -333,7 +333,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   // Wrapped fills the window under the dialogs, where this control would sit on top of it.
   const wrappedOpen = useLocation({ select: (location) => location.pathname === "/wrapped" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar, isMobile } = useSidebar();
+  const { toggleSidebar, isMobile, setOpen, setOpenMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -352,6 +352,37 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
         event.target instanceof HTMLElement &&
         event.target.closest("[data-keybinding-capture]")
       ) {
+        return;
+      }
+      if (
+        event.key === "ArrowUp" &&
+        event.shiftKey &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey
+      ) {
+        const active = document.activeElement;
+        if (
+          event.isComposing ||
+          event.keyCode === 229 ||
+          isKeyForDialog(event) ||
+          isCommandPaletteOpen() ||
+          isModelPickerOpen() ||
+          isPreviewFocused() ||
+          isTerminalFocused() ||
+          (isEditableFocused(event.target) &&
+            !(active?.matches('[data-composer-rich-text="true"]') && active.textContent === "")) ||
+          resolveShortcutCommand(event, keybindings)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.repeat) return;
+        if (isMobile) setOpenMobile(true);
+        else setOpen(true);
+        window.requestAnimationFrame(() =>
+          document.querySelector<HTMLInputElement>("[data-sidebar-thread-search]")?.focus(),
+        );
         return;
       }
       if (
@@ -388,7 +419,16 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       window.removeEventListener("keydown", onKeyDown, true);
       unsubscribe?.();
     };
-  }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+  }, [
+    isMobile,
+    keybindings,
+    router,
+    setOpen,
+    setOpenMobile,
+    showSidebar,
+    toggleSidebar,
+    usagePageOpen,
+  ]);
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.

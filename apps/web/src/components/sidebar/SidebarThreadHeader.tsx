@@ -185,6 +185,8 @@ function SidebarSearchInput({
       onKeyDown={props.onKeyDown}
       placeholder={gt({ context: "search field placeholder" })`Search`}
       aria-label={gt`Search threads`}
+      data-sidebar-thread-search=""
+      aria-keyshortcuts="Shift+ArrowUp"
       role="combobox"
       aria-autocomplete="list"
       aria-expanded={resultsVisible}

@@ -193,7 +193,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { OpenThreadTabs } from "./chat/OpenThreadTabs";
+import { OpenThreadTabSearch, OpenThreadTabs } from "./chat/OpenThreadTabs";
 import { sidebarRevealState } from "./sidebar/routeReveal";
 import { openThreadTabs } from "../state/openThreadTabs";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -3449,10 +3449,15 @@ export default function ChatView(props: ChatViewProps) {
   const tabThread =
     !embedded && !backgroundThread && !poppedOut && isServerThread ? activeThreadRef : null;
 
+  const [searchTabs, setSearchTabs] = useState(false);
   const findStepRef = useChatShortcuts({
     enabled: activeThreadId !== null && !backgroundThread,
-    selectAdjacentTab: (direction) => {
+    onTabShortcut: (direction) => {
       if (!tabThread || rightPanelMaximized) return false;
+      if (direction === "search") {
+        setSearchTabs(true);
+        return true;
+      }
       const next = openThreadTabs.adjacent(tabThread, direction);
       if (!next) return false;
       void navigate({
@@ -4359,6 +4364,9 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
+        {tabThread && searchTabs ? (
+          <OpenThreadTabSearch onClose={() => setSearchTabs(false)} />
+        ) : null}
         {tabThread ? (
           <OpenThreadTabs current={{ ...tabThread, title: activeThread.title }} />
         ) : null}
@@ -4710,6 +4718,11 @@ export default function ChatView(props: ChatViewProps) {
                                 keepFullHistory={keepFullHistory}
                                 onToggleKeepFullHistory={toggleKeepFullHistoryStable}
                                 sideChatAvailable={sideChat.available}
+                                askInSideChat={
+                                  sideChat.available && sideChatDisabledReason === null
+                                    ? sideChat.openDraftAsync
+                                    : undefined
+                                }
                                 sideChatDisabledReason={sideChatDisabledReason}
                                 onForkLatest={onForkLatest}
                                 onFreshSession={

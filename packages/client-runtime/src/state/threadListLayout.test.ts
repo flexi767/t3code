@@ -5,7 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { editedThreadGroup, groupDraft, threadGroupEdits } from "../threadGroupEditor.ts";
 import { previewThreads } from "../threadRowPreviewThreads.ts";
-import { createOpenThreadTabs, resolveThreadTabStatus } from "./openThreadTabs.ts";
+import {
+  createOpenThreadTabs,
+  numberedTabResult,
+  openTabPaletteItems,
+  resolveThreadTabStatus,
+  searchOpenThreadTabs,
+} from "./openThreadTabs.ts";
 import { threadGroupEditTargets } from "./threadGroups.ts";
 import { sortActiveThreadsByOrderKey } from "./threadSort.ts";
 // Import through the same entry as the apps so threadList.ts initializes before threadListLayout.ts.
@@ -135,6 +141,31 @@ it("keeps open tabs distinct by environment and closes to the nearest surviving 
   expect(tabs.getSnapshot().map((tab) => tab.title)).toEqual(["Second", "Renamed"]);
   expect(tabs.close(first)).toEqual(second);
   expect(tabs.getSnapshot()).toEqual([second]);
+});
+
+it("ranks open tab titles without losing their environment or changing tab order", () => {
+  const first = {
+    environmentId: EnvironmentId.make("a"),
+    threadId: ThreadId.make("same"),
+    title: "Café listings",
+  };
+  const second = { ...first, environmentId: EnvironmentId.make("b"), title: "Old title" };
+  const select = vi.fn();
+  const rows = openTabPaletteItems(
+    [first, second],
+    (tab) => (tab === second ? "CFL" : undefined),
+    select,
+  );
+  const matches = searchOpenThreadTabs(rows, "cfl");
+  expect(matches.map((item) => item.title)).toEqual(["CFL", "Café listings"]);
+  numberedTabResult(matches, "1")?.run();
+  expect(select).toHaveBeenCalledExactlyOnceWith(second);
+  expect(numberedTabResult(matches, "3")).toBeUndefined();
+  expect(numberedTabResult(matches, "12")).toBeUndefined();
+  expect(searchOpenThreadTabs(rows, "").map((item) => item.title)).toEqual([
+    "Café listings",
+    "CFL",
+  ]);
 });
 
 describe("buildThreadListItems", () => {

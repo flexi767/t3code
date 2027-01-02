@@ -98,6 +98,7 @@ export function HardwareKeyboardCommandProvider() {
     if (canToggleActiveSidebar()) commands.add("toggleSidebar");
     if (canToggleActiveInspector()) commands.add("toggleInspector");
     if (activeThreadRef !== null) {
+      commands.add("searchThreadTabs");
       commands.add("agents");
       commands.add("files");
       commands.add("terminal");
@@ -115,8 +116,8 @@ export function HardwareKeyboardCommandProvider() {
         return;
       }
       if (handleCommandPaletteKey(command)) return;
-      if (command === "commandPalette") {
-        openCommandPalette();
+      if (command === "commandPalette" || command === "searchThreadTabs") {
+        openCommandPalette(command === "searchThreadTabs");
         return;
       }
       if (dispatchHardwareKeyboardCommand(command)) return;

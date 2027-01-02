@@ -1636,7 +1636,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       val callback = hardwareCommandCallback ?: return false
       if (enabledHardwareCommands.isEmpty()) return false
       val command = hardwareCommandFor(event) ?: return false
-      if ((command == "previousThreadTab" || command == "nextThreadTab") &&
+      if ((command == "previousThreadTab" || command == "nextThreadTab" || command == "searchThreadTabs") &&
         focus?.onCheckIsTextEditor() == true) return false
       if (!enabledHardwareCommands.contains(command)) return false
       callback.callAndForget(command)
@@ -1685,6 +1685,7 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
       if (!event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed) {
         if (event.isShiftPressed) {
           return when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_DOWN -> "searchThreadTabs"
             KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
             KeyEvent.KEYCODE_DPAD_RIGHT -> "nextThreadTab"
             else -> null

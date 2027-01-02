@@ -57,8 +57,11 @@ const SIDE_CHAT_OWN_COMMANDS: ReadonlySet<KeybindingCommand> = new Set([
   "thread.previousTurn",
   "thread.nextTurn",
 ]);
-const PREVIOUS_TAB = parseKeybindingShortcut("shift+left")!;
-const NEXT_TAB = parseKeybindingShortcut("shift+right")!;
+const TAB_SHORTCUTS = new Map([
+  ["ArrowLeft", { shortcut: parseKeybindingShortcut("shift+left")!, action: -1 as const }],
+  ["ArrowRight", { shortcut: parseKeybindingShortcut("shift+right")!, action: 1 as const }],
+  ["ArrowDown", { shortcut: parseKeybindingShortcut("shift+down")!, action: "search" as const }],
+]);
 // The narrow right panel renders as a sheet-popup, so it must not block closing itself.
 const OPEN_LAYER = `:is(${TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR}):not([data-slot="sheet-popup"])`;
 const OPEN_LAYER_EXCEPT_THREAD_DETAILS = `${OPEN_LAYER}:not([data-slot="popover-popup"][data-workspace-area="details"])`;
@@ -147,7 +150,7 @@ interface ChatShortcutsInput {
   readonly composerRef: ComposerHandleRef;
   readonly branchToolbarRef: { readonly current: BranchToolbarHandle | null };
   readonly closeThreadFind: () => void;
-  readonly selectAdjacentTab?: (direction: -1 | 1) => boolean;
+  readonly onTabShortcut?: (action: -1 | 1 | "search") => boolean;
   readonly commands: ChatShortcutCommands;
   /** Handles commands not in `commands`, such as project scripts. */
   readonly fallback: (command: KeybindingCommand) => ChatShortcutHandler | undefined;
@@ -289,18 +292,13 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
             input.fallback(candidate) !== undefined,
       readContext: getShortcutContext,
     });
+    const tabShortcut =
+      !command && !inSideChatPane && input.onTabShortcut && TAB_SHORTCUTS.get(event.key);
     if (
-      !command &&
-      !inSideChatPane &&
-      input.selectAdjacentTab &&
-      (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
+      tabShortcut &&
       !event.isComposing &&
       event.keyCode !== 229 &&
-      matchesKeybindingShortcut(
-        event,
-        event.key === "ArrowLeft" ? PREVIOUS_TAB : NEXT_TAB,
-        navigator.platform,
-      )
+      matchesKeybindingShortcut(event, tabShortcut.shortcut, navigator.platform)
     ) {
       const context = getShortcutContext();
       if (
@@ -315,7 +313,7 @@ export function useChatShortcuts(input: ChatShortcutsInput) {
           "[data-right-panel-tabbar], [data-right-panel-surface-content]",
         ) &&
         !resolveShortcutCommand(event, keybindings, { context }) &&
-        input.selectAdjacentTab(event.key === "ArrowLeft" ? -1 : 1)
+        input.onTabShortcut?.(tabShortcut.action)
       ) {
         event.preventDefault();
         event.stopPropagation();

@@ -228,6 +228,7 @@ export function useSideChat(input: {
   return {
     available: input.threadRef !== null,
     open: useStableCallback((message?: SideChatMessage) => begin(message ? { message } : {})),
+    openDraftAsync: useStableCallback((draft: string) => begin({ draft })),
     openDraft: useStableCallback((draft: string) => {
       if (!input.threadRef || pendingRef.current) return false;
       void begin({ draft });

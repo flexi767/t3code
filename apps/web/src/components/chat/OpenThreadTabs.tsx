@@ -4,14 +4,30 @@ import {
   type OpenThreadTab,
   THREAD_TAB_STATUS_TEXT,
   resolveThreadTabStatus,
+  numberedTabResult,
+  searchOpenThreadTabs,
 } from "@t3tools/client-runtime/state/open-thread-tabs";
 import { useThreadHasUnsentDraft } from "~/composerDraftStore";
 import { environmentPresentations } from "~/state/presentation";
 import { useUiStateStore } from "~/uiStateStore";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { PauseIcon, PencilIcon, ShieldAlertIcon, WifiOffIcon, XIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { SquarePenIcon, XIcon } from "lucide-react";
+import {
+  TopStatusIcon,
+  resolveThreadStatusPresentation,
+  draftPenClassName,
+} from "../sidebar/SidebarThreadRow";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { CommandPaletteContent } from "../CommandPaletteContent";
+import {
+  CommandDialog,
+  CommandDialogPopup,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from "../ui/command";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { observeResize } from "~/lib/observeResize";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
@@ -78,6 +94,16 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
   const status = useAtomValue(shell, (thread) =>
     resolveThreadTabStatus(thread, active, phase, localVisit),
   );
+  const presentation = !status
+    ? null
+    : status === "offline"
+      ? { icon: "connection" as const, className: "text-muted-foreground" }
+      : resolveThreadStatusPresentation(gt, {
+          status: status === "done" ? "ready" : status,
+          goal: false,
+          woke: false,
+          unread: status === "done",
+        });
   const statusLabel = status ? m(THREAD_TAB_STATUS_TEXT[status]) : undefined;
   const description = hasDraft
     ? [statusLabel, gt`Unsent draft`].filter(Boolean).join(" · ")
@@ -154,28 +180,101 @@ function ThreadTab({ tab, active }: { tab: OpenThreadTab; active: boolean }) {
             onClick={() => select(tab)}
           >
             <span className="truncate">{label}</span>
-            <span aria-hidden="true" className="inline-flex w-6 shrink-0 items-center gap-px">
-              {status === "approval" ? (
-                <ShieldAlertIcon className="size-3 text-warning-foreground" />
-              ) : status === "limited" ? (
-                <PauseIcon className="size-3 fill-current text-warning-foreground" />
-              ) : status === "offline" ? (
-                <WifiOffIcon className="size-3 text-muted-foreground" />
-              ) : (
-                status && (
-                  <span
-                    className={`size-1.5 rounded-full ${status === "failed" ? "bg-error" : status === "done" ? "bg-success" : "bg-info"}`}
-                  />
-                )
+            <span aria-hidden="true" className="inline-flex w-7 shrink-0 items-center gap-px">
+              {presentation && (
+                <TopStatusIcon icon={presentation.icon} className={presentation.className} />
               )}
-              {status === "input" && (
-                <span className="text-2xs leading-none font-bold text-info">?</span>
-              )}
-              {hasDraft && <PencilIcon className="size-2.5 text-warning-foreground" />}
+              {hasDraft && <SquarePenIcon className={draftPenClassName} />}
             </span>
           </button>
         }
       />
     </div>
+  );
+}
+
+export function OpenThreadTabSearch({ onClose }: { onClose: () => void }) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const list = useSyncExternalStore(tabs.subscribe, tabs.getSnapshot);
+  const results = searchOpenThreadTabs(
+    list.map((tab) => ({
+      ...tab,
+      title:
+        appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(tab))?.title ||
+        tab.title ||
+        gt`Thread`,
+    })),
+    query,
+  );
+  const select = (tab: OpenThreadTab) => {
+    onClose();
+    void navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(tab),
+      state: sidebarRevealState(scopedThreadKey(tab)),
+    });
+  };
+  const label = gt`Search threads`;
+  return (
+    <CommandDialog open onOpenChange={(open) => !open && onClose()}>
+      <CommandDialogPopup
+        aria-label={label}
+        className="overflow-hidden"
+        onBackdropPointerDown={onClose}
+      >
+        <CommandPaletteContent
+          aria-label={label}
+          footerActionLabel={gt`Open thread`}
+          mode="none"
+          value={query}
+          onValueChange={setQuery}
+          items={results.map(scopedThreadKey)}
+          inputProps={{
+            "aria-label": label,
+            placeholder: label,
+            onKeyDown: (event) => {
+              if (
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229 ||
+                event.metaKey ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.shiftKey
+              )
+                return;
+              const tab = numberedTabResult(results, event.key);
+              if (!tab) return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) select(tab);
+            },
+          }}
+        >
+          <CommandList className="min-h-0 overflow-y-auto">
+            {results.length === 0 ? (
+              <div
+                role="status"
+                className="py-6 text-center text-sm text-muted-foreground"
+              >{gt`No results found.`}</div>
+            ) : (
+              results.map((tab, index) => (
+                <CommandItem
+                  key={scopedThreadKey(tab)}
+                  value={scopedThreadKey(tab)}
+                  onClick={() => select(tab)}
+                >
+                  <span className="truncate" dir="auto">
+                    {tab.title}
+                  </span>
+                  {index < 9 ? <CommandShortcut>{String(index + 1)}</CommandShortcut> : null}
+                </CommandItem>
+              ))
+            )}
+          </CommandList>
+        </CommandPaletteContent>
+      </CommandDialogPopup>
+    </CommandDialog>
   );
 }

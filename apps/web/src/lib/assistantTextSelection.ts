@@ -23,6 +23,7 @@ export type AssistantCitationSourceAnchor = {
   source: HTMLElement;
   range: Range | FrameQuote;
   viewport: HTMLElement;
+  automatic?: boolean;
   /** Where Cite was clicked, relative to `source`. */
   clickedAt?: { x: number; y: number };
 };

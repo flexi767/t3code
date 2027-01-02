@@ -1,4 +1,5 @@
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { normalizeSearchText, scoreQueryMatch } from "@t3tools/shared/searchRanking";
 import { msg } from "gt-i18n";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { THREAD_STATUS_TEXT } from "./threadActivityAnnouncement.ts";
@@ -53,6 +54,47 @@ export function resolveThreadTabStatus(
   }
   const { latestRun, source, lastVisitedAt = localLastVisitedAt } = thread;
   return hasUnseenCompletion({ latestRun, source, lastVisitedAt }) ? "done" : null;
+}
+
+export function searchOpenThreadTabs<T extends { readonly title: string }>(
+  tabs: readonly T[],
+  input: string,
+) {
+  const query = normalizeSearchText(input);
+  if (!query) return tabs;
+  return tabs
+    .flatMap((tab) => {
+      const score = scoreQueryMatch({
+        value: normalizeSearchText(tab.title),
+        query,
+        exactBase: 0,
+        prefixBase: 100,
+        boundaryBase: 200,
+        includesBase: 1000,
+        fuzzyBase: 4000,
+      });
+      return score === null ? [] : [{ tab, score }];
+    })
+    .sort((a, b) => a.score - b.score)
+    .map(({ tab }) => tab);
+}
+
+export function openTabPaletteItems(
+  tabs: readonly OpenThreadTab[],
+  titleFor: (tab: OpenThreadTab) => string | undefined,
+  select: (tab: OpenThreadTab) => void,
+) {
+  return tabs.map((tab) => ({
+    key: scopedThreadKey(tab),
+    kind: "thread" as const,
+    title: titleFor(tab) || tab.title,
+    searchTerms: [],
+    run: () => select(tab),
+  }));
+}
+
+export function numberedTabResult<T>(results: readonly T[], key: string) {
+  return /^[1-9]$/.test(key) ? results[Number(key) - 1] : undefined;
 }
 
 // Tabs hold references only. Changing their order or closing one never mutates a thread.

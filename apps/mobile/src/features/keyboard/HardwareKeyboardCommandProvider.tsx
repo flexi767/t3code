@@ -60,8 +60,8 @@ export function HardwareKeyboardCommandProvider({
 }: PropsWithChildren<{ readonly pathname: string }>) {
   const navigation = useNavigation();
   const messages = useMessages();
-  const [paletteOpen, setPaletteOpen] = useState(false);
-  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  const [paletteOpen, setPaletteOpen] = useState<"all" | "tabs" | null>(null);
+  const closePalette = useCallback(() => setPaletteOpen(null), []);
   const activeThreadRef = useMemo(() => parseActiveThreadPath(pathname), [pathname]);
   // Quiet, so a streaming thread does not rebuild the copy target, `onCommand` and the palette.
   const activeThread = useQuietThreadShell(activeThreadRef);
@@ -128,6 +128,7 @@ export function HardwareKeyboardCommandProvider({
     if (pathname !== "/" || navigation.canGoBack()) commands.add("back");
     if (activeThreadRef !== null) {
       commands.add("files");
+      commands.add("searchThreadTabs");
       commands.add("agents");
       commands.add("terminal");
       commands.add("review");
@@ -142,8 +143,8 @@ export function HardwareKeyboardCommandProvider({
         threadJumpHints.setModifierHeld(command === "threadJumpHold");
         return;
       }
-      if (command === "commandPalette") {
-        setPaletteOpen(true);
+      if (command === "commandPalette" || command === "searchThreadTabs") {
+        setPaletteOpen(command === "searchThreadTabs" ? "tabs" : "all");
         return;
       }
       if (command === "focusSearch") {
@@ -217,7 +218,12 @@ export function HardwareKeyboardCommandProvider({
   const palette = useMemo(
     () =>
       paletteOpen ? (
-        <CommandPalette pathname={pathname} onClose={closePalette} onCommand={onCommand} />
+        <CommandPalette
+          tabsOnly={paletteOpen === "tabs"}
+          pathname={pathname}
+          onClose={closePalette}
+          onCommand={onCommand}
+        />
       ) : null,
     [closePalette, onCommand, paletteOpen, pathname],
   );

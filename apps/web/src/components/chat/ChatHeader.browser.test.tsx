@@ -310,7 +310,14 @@ it("updates tab indicators without shifting titles and fits tabs before scrollin
     "Needs approval",
     null,
   ]);
-  expect(buttons[1]!.textContent).toContain("?");
+  expect(buttons.map((button) => Boolean(button.querySelector("svg")))).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+  ]);
   const labelWidth = buttons[1]!.firstElementChild!.clientWidth;
   const draft = { environmentId, threadId: ThreadId.make("benchmark-2") };
   const drafts = useComposerDraftStore.getState();
@@ -325,6 +332,7 @@ it("updates tab indicators without shifting titles and fits tabs before scrollin
   await vi.waitFor(() => {
     expect(buttons[0]!.getAttribute("aria-description")).toBe("Offline");
     expect(buttons[1]!.getAttribute("aria-description")).toBe("Needs your input · Unsent draft");
+    expect(buttons[1]!.querySelectorAll("svg")).toHaveLength(2);
     expect(buttons[3]!.getAttribute("aria-description")).toBe("Usage limit reached");
   });
   expect(buttons[1]!.firstElementChild!.clientWidth).toBe(labelWidth);

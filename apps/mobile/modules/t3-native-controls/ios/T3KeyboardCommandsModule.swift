@@ -27,7 +27,7 @@ public final class T3KeyboardCommandsView: ExpoView {
   public override var inputView: UIView? { shortcutInputView }
 
   public override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-    if action == #selector(previousThreadTab) || action == #selector(nextThreadTab),
+    if action == #selector(previousThreadTab) || action == #selector(nextThreadTab) || action == #selector(searchThreadTabs),
        window?.t3FirstResponder is UITextInput {
       return false
     }
@@ -45,6 +45,7 @@ public final class T3KeyboardCommandsView: ExpoView {
       enabledCommand("newTask", input: "n", modifiers: .command, action: #selector(newTask), title: "New Task"),
       enabledCommand("closeThreadTab", input: "w", modifiers: .command, action: #selector(closeThreadTab), title: "Close Thread Tab"),
       enabledCommand("previousThreadTab", input: UIKeyCommand.inputLeftArrow, modifiers: .shift, action: #selector(previousThreadTab), title: "Previous Thread Tab"),
+      enabledCommand("searchThreadTabs", input: UIKeyCommand.inputDownArrow, modifiers: .shift, action: #selector(searchThreadTabs), title: "Search Open Tabs"),
       enabledCommand("nextThreadTab", input: UIKeyCommand.inputRightArrow, modifiers: .shift, action: #selector(nextThreadTab), title: "Next Thread Tab"),
       enabledCommand("focusSearch", input: "f", modifiers: .command, action: #selector(focusSearch), title: "Find"),
       isPad
@@ -159,6 +160,7 @@ public final class T3KeyboardCommandsView: ExpoView {
   @objc private func newTask() { emit("newTask") }
   @objc private func closeThreadTab() { emit("closeThreadTab") }
   @objc private func previousThreadTab() { emit("previousThreadTab") }
+  @objc private func searchThreadTabs() { emit("searchThreadTabs") }
   @objc private func nextThreadTab() { emit("nextThreadTab") }
   @objc private func openCommandPalette() { emit("commandPalette") }
   @objc private func paletteNext() { emit("paletteNext") }

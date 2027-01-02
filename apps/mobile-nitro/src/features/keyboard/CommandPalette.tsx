@@ -1,3 +1,9 @@
+import {
+  numberedTabResult,
+  openTabPaletteItems,
+  openThreadTabs,
+  searchOpenThreadTabs,
+} from "@t3tools/client-runtime/state/open-thread-tabs";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanChangeProject } from "@t3tools/client-runtime/state/peerLinks";
@@ -45,6 +51,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { Platform } from "nitro-ui-core";
 import {
@@ -112,6 +119,7 @@ export const commandPaletteOpenAtom = Atom.make(false).pipe(
   Atom.withLabel("nitro:command-palette-open"),
 );
 
+const tabsOnlyAtom = Atom.make(false).pipe(Atom.keepAlive);
 const queryAtom = Atom.make("").pipe(Atom.keepAlive);
 const openedAtAtom = Atom.make(0).pipe(Atom.keepAlive);
 const selectionAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
@@ -305,6 +313,7 @@ function OpenCommandPaletteContent() {
   const projectOrder = useAtomValue(projectOrderFamily(m));
   const insets = useSafeArea("left", "right");
   const bottomInset = useBottomInset();
+  const tabsOnly = useAtomValue(tabsOnlyAtom);
   const query = useAtomValue(queryAtom);
   const now = useAtomValue(openedAtAtom);
   const activeRoute = useAtomValue(activeNavigationRouteAtom);
@@ -362,7 +371,7 @@ function OpenCommandPaletteContent() {
 
   const search = useThreadSearch(
     searchEnvironmentIds,
-    query.startsWith(">") ? "" : query,
+    tabsOnly || query.startsWith(">") ? "" : query,
     environmentLabels ? { environmentLabels } : {},
   );
   const touchRecognizers = useTouchStart(search.holdOrder);
@@ -403,7 +412,14 @@ function OpenCommandPaletteContent() {
     [search.matches],
   );
 
+  const tabs = useSyncExternalStore(openThreadTabs.subscribe, openThreadTabs.getSnapshot);
   const items = useMemo((): CommandPaletteItem[] => {
+    if (tabsOnly)
+      return openTabPaletteItems(
+        tabs,
+        (tab) => appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(tab))?.title,
+        ({ environmentId, threadId }) => openAppLink({ kind: "thread", environmentId, threadId }),
+      );
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
       {
@@ -678,6 +694,8 @@ function OpenCommandPaletteContent() {
     );
     return [...actions, ...projectItems, ...threadItems];
   }, [
+    tabsOnly,
+    tabs,
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
@@ -729,7 +747,12 @@ function OpenCommandPaletteContent() {
     [messageOrder.keys, messageOrder.shown],
   );
 
-  const results = useMemo(() => {
+  const results = useMemo((): CommandPaletteResult[] => {
+    if (tabsOnly) {
+      return searchOpenThreadTabs(items, query).map((item, index) =>
+        index < 9 ? { ...item, title: `${index + 1}   ${item.title}` } : item,
+      );
+    }
     const ranked = filterCommandPaletteItems(
       items,
       query,
@@ -740,7 +763,17 @@ function OpenCommandPaletteContent() {
     );
     const activeKey = activeThread ? scopedKey(activeThread.environmentId, activeThread.id) : null;
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
-  }, [activeThread, contentMatchByKey, items, messageMatchKeys, leadKey, now, query, search.query]);
+  }, [
+    activeThread,
+    contentMatchByKey,
+    items,
+    messageMatchKeys,
+    leadKey,
+    now,
+    query,
+    search.query,
+    tabsOnly,
+  ]);
 
   const selectedIndex = Math.max(
     0,
@@ -749,7 +782,7 @@ function OpenCommandPaletteContent() {
 
   const runResult = (item: CommandPaletteResult) => {
     const thread =
-      item.kind === "thread" && query.trim() && !query.startsWith(">")
+      !tabsOnly && item.kind === "thread" && query.trim() && !query.startsWith(">")
         ? threads.find((candidate) => scopedKey(candidate.environmentId, candidate.id) === item.key)
         : undefined;
     // A message result opens the thread at that message.
@@ -954,8 +987,17 @@ function OpenCommandPaletteContent() {
           <TextInput
             ref={inputRef}
             defaultValue={query}
-            placeholder={m(msg("Search commands, projects, and threads…"))}
+            placeholder={
+              tabsOnly
+                ? m(msg("Search threads"))
+                : m(msg("Search commands, projects, and threads…"))
+            }
             onTextChanged={(change) => {
+              const jump =
+                tabsOnly && change.text.startsWith(query)
+                  ? numberedTabResult(results, change.text.slice(query.length))
+                  : undefined;
+              if (jump) return closeWithAction(() => runResult(jump));
               appAtomRegistry.set(queryAtom, change.text);
               appAtomRegistry.set(selectionAtom, null);
             }}
@@ -1018,10 +1060,11 @@ export function handleCommandPaletteKey(command: HardwareKeyboardCommand): boole
   return true;
 }
 
-export function openCommandPalette(): void {
+export function openCommandPalette(tabsOnly = false): void {
   if (appAtomRegistry.get(commandPaletteOpenAtom)) return;
   appAtomRegistry.set(queryAtom, "");
   appAtomRegistry.set(selectionAtom, null);
+  appAtomRegistry.set(tabsOnlyAtom, tabsOnly);
   appAtomRegistry.set(openedAtAtom, Date.now());
   appAtomRegistry.set(commandPaletteOpenAtom, true);
   if (paletteController === undefined) {

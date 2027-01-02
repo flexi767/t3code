@@ -1,3 +1,9 @@
+import {
+  numberedTabResult,
+  openTabPaletteItems,
+  openThreadTabs,
+  searchOpenThreadTabs,
+} from "@t3tools/client-runtime/state/open-thread-tabs";
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -24,7 +30,7 @@ import { searchMatchHintLabel } from "@t3tools/shared/paletteSearchCopy";
 import { POP_DIRECTIONAL_ISOLATE, textDirectionIsolate } from "@t3tools/shared/textDirection";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react-native";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -245,6 +251,7 @@ function PaletteRow(props: {
 
 /** Mounted only while open, so the app root does not subscribe to the full thread catalog. */
 export function CommandPalette(props: {
+  readonly tabsOnly: boolean;
   readonly pathname: string;
   readonly onClose: () => void;
   readonly onCommand: (command: HardwareKeyboardCommand) => void;
@@ -267,6 +274,7 @@ export function CommandPalette(props: {
   );
   const environments = useWorkspaceEnvironments();
   const { savedConnectionsById } = useSavedRemoteConnections();
+  const { tabsOnly } = props;
   const [query, setQuery] = useState("");
   // Ranking is relative to when the palette opened, so rows do not reorder as time passes.
   const [now] = useState(() => Date.now());
@@ -303,7 +311,7 @@ export function CommandPalette(props: {
   );
   const search = useThreadSearch(
     searchEnvironmentIds,
-    query.startsWith(">") ? "" : query,
+    tabsOnly || query.startsWith(">") ? "" : query,
     environmentLabels === undefined ? {} : { environmentLabels },
   );
   // Without providers, so a provider status push leaves the palette alone.
@@ -334,7 +342,15 @@ export function CommandPalette(props: {
       ),
     [search.matches],
   );
-  const items = useMemo(() => {
+  const tabs = useSyncExternalStore(openThreadTabs.subscribe, openThreadTabs.getSnapshot);
+  const items = useMemo((): CommandPaletteItem[] => {
+    if (tabsOnly)
+      return openTabPaletteItems(
+        tabs,
+        (tab) => readThreadShell(tab)?.title,
+        ({ environmentId, threadId }) =>
+          selectDetail({ name: "Thread", params: { environmentId, threadId } }),
+      );
     const actions: CommandPaletteItem[] = [
       {
         key: "newTask",
@@ -606,6 +622,8 @@ export function CommandPalette(props: {
     );
     return [...actions, ...projectItems, ...threadItems];
   }, [
+    tabsOnly,
+    tabs,
     selectTab,
     activeThread,
     activeThreadRef,
@@ -662,7 +680,12 @@ export function CommandPalette(props: {
     () => messageOrder.keys.slice(0, messageOrder.shown),
     [messageOrder.keys, messageOrder.shown],
   );
-  const results = useMemo(() => {
+  const results = useMemo((): CommandPaletteResult[] => {
+    if (tabsOnly) {
+      return searchOpenThreadTabs(items, query).map((item, index) =>
+        index < 9 ? { ...item, title: `${index + 1}   ${item.title}` } : item,
+      );
+    }
     const ranked = filterCommandPaletteItems(
       items,
       query,
@@ -676,10 +699,20 @@ export function CommandPalette(props: {
       ? scopedThreadKey(activeThread.environmentId, activeThread.id)
       : null;
     return query.trim() ? ranked : ranked.filter((item) => item.key !== activeKey);
-  }, [activeThread, contentMatchByKey, items, messageMatchKeys, leadKey, now, query, search.query]);
+  }, [
+    activeThread,
+    contentMatchByKey,
+    items,
+    messageMatchKeys,
+    leadKey,
+    now,
+    query,
+    search.query,
+    tabsOnly,
+  ]);
   const runResult = (item: CommandPaletteResult) => {
     const thread =
-      item.kind === "thread" && query.trim() && !query.startsWith(">")
+      !tabsOnly && item.kind === "thread" && query.trim() && !query.startsWith(">")
         ? threads.find(
             (candidate) => scopedThreadKey(candidate.environmentId, candidate.id) === item.key,
           )
@@ -813,8 +846,12 @@ export function CommandPalette(props: {
                   />
                   <TextInput
                     ref={inputRef}
-                    accessibilityLabel={gt`Search commands, projects, and threads`}
-                    placeholder={gt`Search commands, projects, and threads…`}
+                    accessibilityLabel={
+                      tabsOnly ? gt`Search threads` : gt`Search commands, projects, and threads`
+                    }
+                    placeholder={
+                      tabsOnly ? gt`Search threads` : gt`Search commands, projects, and threads…`
+                    }
                     placeholderTextColorClassName="accent-placeholder"
                     autoCorrect={false}
                     autoCapitalize="none"
@@ -822,6 +859,11 @@ export function CommandPalette(props: {
                     className="min-h-[34px] flex-1 px-0 py-0 font-sans text-base text-foreground"
                     value={query}
                     onChangeText={(value) => {
+                      const jump =
+                        tabsOnly && value.startsWith(query)
+                          ? numberedTabResult(results, value.slice(query.length))
+                          : undefined;
+                      if (jump) return close(() => runResult(jump));
                       setQuery(value);
                       setSelection(null);
                       // The follow effect stays idle when the top row and its key are unchanged,

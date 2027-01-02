@@ -82,8 +82,14 @@ class T3KeyboardCommandsView(
     val shift = event.isShiftPressed
     val alt = event.isAltPressed
     if (!event.isCtrlPressed) {
-      if (!shift || alt || event.isMetaPressed) return null
+      if (alt || event.isMetaPressed) return null
+      if (!shift) return when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_DOWN -> "paletteNext"
+        KeyEvent.KEYCODE_DPAD_UP -> "palettePrevious"
+        else -> null
+      }
       val command = when (event.keyCode) {
+        KeyEvent.KEYCODE_DPAD_DOWN -> "searchThreadTabs"
         KeyEvent.KEYCODE_DPAD_LEFT -> "previousThreadTab"
         KeyEvent.KEYCODE_DPAD_RIGHT -> "nextThreadTab"
         else -> return null

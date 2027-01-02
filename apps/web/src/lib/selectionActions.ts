@@ -119,7 +119,7 @@ export function observeSelectionActions({
    * `releaseX` is where a single-click mouse or pen drag let go; null for every other selection.
    * `touchClearance` is the space to leave below a touch selection; 0 for every other one.
    */
-  onSelection: (releaseX: number | null, touchClearance: number) => void;
+  onSelection: (releaseX: number | null, touchClearance: number, mouseRelease: boolean) => void;
   onDismiss: (reason: "interaction" | "cancel") => void;
 }) {
   const document = element.ownerDocument;
@@ -157,7 +157,7 @@ export function observeSelectionActions({
     cancel();
     onDismiss("cancel");
   };
-  const schedule = (delay: number, x: number | null = null) => {
+  const schedule = (delay: number, x: number | null = null, mouseRelease = false) => {
     restorable = true;
     releaseX = x;
     cancelPending();
@@ -165,7 +165,7 @@ export function observeSelectionActions({
       timer = null;
       frame = view.requestAnimationFrame(() => {
         frame = null;
-        onSelection(x, touchClearance);
+        onSelection(x, touchClearance, mouseRelease);
       });
     }, delay);
   };
@@ -237,9 +237,9 @@ export function observeSelectionActions({
     if (!gestureActive) return;
     gestureActive = false;
     if (event.detail >= 2) {
-      schedule(immediateMultiClick ? 0 : SELECTION_MULTI_CLICK_INTERVAL_MS);
+      schedule(immediateMultiClick ? 0 : SELECTION_MULTI_CLICK_INTERVAL_MS, null, !touch);
     } else {
-      schedule(0, touch ? null : event.clientX);
+      schedule(0, touch ? null : event.clientX, !touch);
     }
   };
   const onKeyDown = (event: KeyboardEvent) => {

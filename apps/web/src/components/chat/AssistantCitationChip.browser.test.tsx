@@ -6,13 +6,14 @@ import {
 } from "@t3tools/shared/assistantCitations";
 import { createRef, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import "~/index.css";
 import { act, fakeTimers, render } from "../../../test/render";
+import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import {
   ComposerPromptEditorTiptap,
@@ -217,6 +218,33 @@ async function pressKey(target: Element, key: string, init: KeyboardEventInit = 
 }
 
 const pressEscape = (target: Element, init?: KeyboardEventInit) => pressKey(target, "Escape", init);
+
+it("keeps a hovered issue preview out of the citation editor until the comment is saved", async () => {
+  const onSave = vi.fn(() => true);
+  await using link = await render(
+    <div className="p-32">
+      <PreviewCard>
+        <PreviewCardTrigger href="#6899" delay={0}>
+          #6899
+        </PreviewCardTrigger>
+        <PreviewCardPopup>Issue preview</PreviewCardPopup>
+      </PreviewCard>
+    </div>,
+  );
+  await using _screen = await mount(undefined, onSave);
+  const trigger = link.getByRole("link", { name: "#6899" });
+  const preview = page.getByText("Issue preview");
+  await expect.element(textarea()).toHaveFocus();
+  await userEvent.hover(trigger);
+  await expect.element(preview).toBeInTheDocument();
+  await userEvent.keyboard("authorized");
+  await expect.element(preview).not.toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  expect(onSave).toHaveBeenCalledExactlyOnceWith("authorized");
+  await userEvent.unhover(trigger);
+  await userEvent.hover(trigger);
+  await expect.element(preview).toBeVisible();
+});
 
 describe("citation comment source disappearance", () => {
   it("keeps a draft open and unsaved when the cited row unmounts mid-typing", async () => {

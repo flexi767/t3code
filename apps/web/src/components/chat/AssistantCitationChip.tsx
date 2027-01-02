@@ -235,7 +235,7 @@ export function AssistantCitationChip({
     onSave: (comment: string) => boolean;
     onSaveAndSend?: (comment: string) => boolean;
     onDraftChange?: (comment: string) => void;
-    onRestoreFocus?: () => void;
+    onRestoreFocus?: (startLine: boolean) => void;
   };
 }) {
   const gt = useGT();
@@ -245,6 +245,7 @@ export function AssistantCitationChip({
   const commentPopupRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focusMovedToControlRef = useRef(false);
+  const startLineRef = useRef(false);
   const anchorName = `--citation-${useId()}`;
   const [scrolledSource, setScrolledSource] = useState<AssistantCitationSourceAnchor>();
   const [pencil, setPencil] = useState<{
@@ -269,6 +270,10 @@ export function AssistantCitationChip({
     };
   }, [commentOpen]);
   const settleDraft = (reason: string): boolean => {
+    if (sourceAnchor?.automatic && !draftCommentRef.current && commentEditor?.onCancel) {
+      commentEditor.onCancel();
+      return true;
+    }
     const dismissal = resolveAssistantCitationCommentDismissal({
       reason,
       draft: draftCommentRef.current,
@@ -396,6 +401,11 @@ export function AssistantCitationChip({
       kind="citation"
       contentEditable={false}
       data-assistant-citation-chip="true"
+      className={
+        commentEditor
+          ? "my-0.5 rounded-md border border-current/25 bg-current/10 px-1.5 py-0.5"
+          : undefined
+      }
       data-markdown-copy={serializeAssistantCitation(citation)}
     >
       {composerSourceLink}
@@ -510,13 +520,15 @@ export function AssistantCitationChip({
                   ? () => {
                       const focusMovedToControl = focusMovedToControlRef.current;
                       focusMovedToControlRef.current = false;
+                      const startLine = startLineRef.current;
+                      startLineRef.current = false;
                       if (focusMovedToControl) return false;
                       const { activeElement, body } = view.document;
                       if (
                         activeElement === body ||
                         (activeElement !== null && commentPopupRef.current?.contains(activeElement))
                       ) {
-                        commentEditor.onRestoreFocus?.();
+                        commentEditor.onRestoreFocus?.(startLine);
                       }
                       return false;
                     }
@@ -531,6 +543,7 @@ export function AssistantCitationChip({
               <AssistantCitationCommentEditor
                 key={serializeAssistantCitation(citation)}
                 citation={citation}
+                automatic={sourceAnchor?.automatic === true}
                 inputRef={commentInputRef}
                 editorRef={editorRef}
                 speechTarget={commentEditor.speechTarget}
@@ -541,6 +554,8 @@ export function AssistantCitationChip({
                 }}
                 onSubmit={(comment) => {
                   if (!commentEditor.onSave(comment)) return false;
+                  // Only a new citation can be removed on Cancel. Editing an existing chip stays inline.
+                  startLineRef.current = !!commentEditor.onCancel;
                   commentEditor.onOpenChange(false);
                   return true;
                 }}

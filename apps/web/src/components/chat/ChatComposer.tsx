@@ -579,6 +579,7 @@ export interface ChatComposerProps {
   onToggleKeepFullHistory: () => void;
   onUsageLimitsCommand?: (() => void) | undefined;
   sideChatAvailable?: boolean;
+  askInSideChat?: ((draft: string) => Promise<boolean>) | undefined;
   sideChatDisabledReason?: string | null;
   onForkLatest?: ForkLatest | undefined;
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
@@ -1084,6 +1085,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (preview) onExpandImage(preview);
   };
   const composerContextActionsBase = {
+    askInSideChat: props.askInSideChat,
     environmentId,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,

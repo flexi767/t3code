@@ -2,6 +2,8 @@ import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   type AssistantCitation,
 } from "@t3tools/contracts/assistantCitations";
+import { MessagesSquareIcon } from "lucide-react";
+import { formatAssistantCitationForComposer } from "../../composer-logic";
 import { T, useGT, Var } from "gt-react";
 import {
   use,
@@ -52,6 +54,7 @@ export function AssistantCitationCommentEditor({
   speechTarget,
   onSubmit,
   onSubmitAndSend,
+  automatic,
   onCancel,
   onDraftChange,
   onVoiceSetupOpenChange,
@@ -62,6 +65,7 @@ export function AssistantCitationCommentEditor({
   speechTarget?: AssistantCitationSpeechTarget | undefined;
   onSubmit: (comment: string) => boolean;
   onSubmitAndSend?: (comment: string) => boolean;
+  automatic?: boolean;
   onCancel: () => void;
   onDraftChange?: (comment: string) => void;
   onVoiceSetupOpenChange?: (open: boolean) => void;
@@ -82,7 +86,8 @@ export function AssistantCitationCommentEditor({
       mountedRef.current = false;
     };
   }, []);
-  const { environmentId, projectId } = use(ComposerContextActionsContext);
+  const { environmentId, projectId, askInSideChat } = use(ComposerContextActionsContext);
+  const [openingSideChat, setOpeningSideChat] = useState(false);
   const updateComment = (text: string) => {
     setComment(text);
     onDraftChange?.(text);
@@ -142,7 +147,8 @@ export function AssistantCitationCommentEditor({
     confirmDiscard,
   }));
   const commentTooLong = comment.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH;
-  const submitDisabled = speech.preparing || (commentTooLong && !speech.blocksSubmission);
+  const submitDisabled =
+    openingSideChat || speech.preparing || (commentTooLong && !speech.blocksSubmission);
   const saveShortcut = "↵";
   const sendShortcut = isMacPlatform(navigator.platform) ? "⌘↵" : "Ctrl+↵";
   const canSend = onSubmitAndSend !== undefined && !commentTooLong;
@@ -181,7 +187,13 @@ export function AssistantCitationCommentEditor({
       <TextFieldDictationCover speech={speech} inset="flush">
         <textarea
           ref={textareaRef}
-          readOnly={speech.freezesEditor}
+          onCopy={(event) => {
+            if (!automatic || comment || speech.blocksSubmission) return;
+            event.preventDefault();
+            event.clipboardData.setData("text/plain", citation.text);
+            discard();
+          }}
+          readOnly={openingSideChat || speech.freezesEditor}
           aria-label={gt`Comment on selected text`}
           aria-description={gt`Enter to save the citation comment; Command/Ctrl+Enter to save and send; Shift+Enter for a new line.`}
           aria-invalid={commentTooLong || undefined}
@@ -209,7 +221,7 @@ export function AssistantCitationCommentEditor({
               event.keyCode !== 229
             ) {
               event.preventDefault();
-              if (event.repeat) return;
+              if (event.repeat || openingSideChat) return;
               if (event.metaKey || event.ctrlKey) {
                 submitAndSend();
               } else {
@@ -241,6 +253,33 @@ export function AssistantCitationCommentEditor({
             size="compact"
           />
         ) : null}
+        {askInSideChat && !confirmingDiscard && (
+          <Button
+            type="button"
+            size="icon-xs"
+            variant="ghost-muted"
+            title={gt`Ask in side chat`}
+            aria-label={gt`Ask in side chat`}
+            disabled={submitDisabled}
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() =>
+              speech.submitAfterDictation((text) => {
+                if (!mountedRef.current || text.length > ASSISTANT_CITATION_MAX_COMMENT_LENGTH)
+                  return;
+                setOpeningSideChat(true);
+                void askInSideChat(formatAssistantCitationForComposer(citation, text)).then(
+                  (opened) => {
+                    if (!mountedRef.current) return;
+                    setOpeningSideChat(false);
+                    if (opened) onCancel();
+                  },
+                );
+              })
+            }
+          >
+            <MessagesSquareIcon />
+          </Button>
+        )}
         <TextFieldSpeechControls speech={speech} />
         {/* Wrap as a pair so the recording pill never pushes Save alone onto a new row under Cancel. */}
         {confirmingDiscard ? (

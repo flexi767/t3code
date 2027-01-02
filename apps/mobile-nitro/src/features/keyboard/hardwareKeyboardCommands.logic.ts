@@ -8,6 +8,7 @@ import {
 export type HardwareKeyboardCommand =
   | ThreadJumpKeybindingCommand
   | "commandPalette"
+  | "searchThreadTabs"
   | "paletteNext"
   | "palettePrevious"
   | "paletteSubmit"

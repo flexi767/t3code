@@ -1,3 +1,4 @@
+import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import {
   scopeProjectRef,
@@ -1401,6 +1402,51 @@ function setupThreadTabs() {
   return { left, current, right, path, [Symbol.dispose]: () => cleanup.dispose() };
 }
 
+it("searches open tabs with Shift+Down, arrows, Enter and result numbers", async () => {
+  using tabs = setupThreadTabs();
+  const { current, right, left, path } = tabs;
+  await page.viewport(1400, 900);
+  await using app = await openApp(path(current.id));
+  const editor = page.getByTestId("composer-editor");
+  const search = page.getByRole("dialog", { name: "Search threads" }).getByRole("combobox");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{ControlOrMeta>}b{/ControlOrMeta}");
+  await expect
+    .element(page.getByRole("button", { name: "Toggle main sidebar" }).first())
+    .toHaveAttribute("aria-pressed", "false");
+  await userEvent.keyboard("{Shift>}{ArrowUp}{/Shift}");
+  await expect.element(page.getByRole("combobox", { name: "Search threads" })).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  const open = async () => {
+    await userEvent.click(editor);
+    await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    await expect.element(search).toHaveFocus();
+  };
+  await open();
+  await userEvent.keyboard("clsrgt{Enter}");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(right.id)));
+  await open();
+  await userEvent.keyboard("{ArrowDown}");
+  await expect
+    .element(page.getByRole("option", { name: /Thread close-current/ }))
+    .toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("{ArrowUp}{Enter}");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(left.id)));
+  await open();
+  await userEvent.keyboard("{ArrowDown}close");
+  await expect
+    .element(page.getByRole("option", { name: /Thread close-left/ }))
+    .toHaveAttribute("data-highlighted");
+  await userEvent.keyboard("3");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toBe(path(current.id)));
+  await open();
+  await userEvent.keyboard("unknown{Enter}");
+  await expect.element(page.getByText("No results found.")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(search).not.toBeInTheDocument();
+  expect(app.router.state.location.pathname).toBe(path(current.id));
+});
+
 it("cycles open tabs in strip order with Shift+Arrow and preserves draft selection", async () => {
   using tabs = setupThreadTabs();
   const { left, current, right, path } = tabs;
@@ -1436,6 +1482,10 @@ it("cycles open tabs in strip order with Shift+Arrow and preserves draft selecti
   await insertText("draft");
   await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
   await insertText("ts");
+  await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+  await expect.element(editor).toHaveFocus();
+  await userEvent.keyboard("{Shift>}{ArrowUp}{/Shift}");
+  await expect.element(editor).toHaveFocus();
   await expect.element(editor).toHaveTextContent("drafts");
   expect(app.router.state.location.pathname).toBe(path(left.id));
 });
@@ -2098,6 +2148,78 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
   await expect.element(search).not.toBeInTheDocument();
 });
 
+it("opens a dragged reply in Cite and continues on a new line or in an unsent side chat", async () => {
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("drag-citation", 1);
+  let holdFork = true;
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    holdCommand: (command) => holdFork && command.type === "thread.fork",
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const answer = page.getByText("Answer 0 for drag-citation.");
+  await expect.element(answer).toBeVisible();
+  const comment = page.getByLabelText("Comment on selected text");
+  const select = async () => {
+    await userEvent.click(answer);
+    const reply = answer.element();
+    reply.scrollIntoView({ block: "center" });
+    const mouse = {
+      pointerType: "mouse",
+      isPrimary: true,
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      detail: 1,
+      clientX: reply.getBoundingClientRect().left + 50,
+    };
+    reply.dispatchEvent(new PointerEvent("pointerdown", mouse));
+    window.getSelection()!.setBaseAndExtent(reply.firstChild!, 0, reply.firstChild!, 6);
+    reply.dispatchEvent(new PointerEvent("pointerup", mouse));
+    reply.dispatchEvent(new MouseEvent("mouseup", mouse));
+    await expect.element(comment, { timeout: 2000 }).toHaveFocus();
+  };
+  await select();
+  const clipboardData = new DataTransfer();
+  comment
+    .element()
+    .dispatchEvent(new ClipboardEvent("copy", { clipboardData, bubbles: true, cancelable: true }));
+  expect(clipboardData.getData("text/plain")).toBe("Answer");
+  await vi.waitFor(() => expect(readComposerDraftPrompt(ref)).toBe(""));
+  await select();
+  await userEvent.click(answer);
+  await expect.element(comment).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(readComposerDraftPrompt(ref)).toBe(""));
+  await select();
+  await userEvent.keyboard("note{Enter}");
+  await expect.element(page.getByTestId("composer-editor")).toHaveFocus();
+  await userEvent.keyboard("next");
+  await vi.waitFor(() => expect(readComposerDraftPrompt(ref)).toMatch(/\nnext$/));
+  const original = readComposerDraftPrompt(ref);
+  await select();
+  await userEvent.keyboard("why?");
+  const ask = page.getByRole("button", { name: "Ask in side chat" });
+  await userEvent.click(ask);
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().some((c) => c.type === "thread.fork")).toBe(true),
+  );
+  await rejectPendingCommand("Side chats are paused.");
+  await expect.element(ask).toBeEnabled();
+  await expect.element(comment).toHaveValue("why?");
+  holdFork = false;
+  await userEvent.click(ask);
+  await expect.element(page.getByRole("button", { name: "Side chat", exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(readComposerDraftPrompt(ref)).toBe(original));
+  const fork = dispatchedCommands().findLast((command) => command.type === "thread.fork");
+  if (!fork) throw new Error("Missing side chat");
+  const draft = readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, fork.targetThreadId));
+  expect(collectAssistantCitations(draft ?? "").map(({ citation }) => citation)).toEqual([
+    expect.objectContaining({ text: "Answer", comment: "why?" }),
+  ]);
+  expect(dispatchedCommands().map((command) => command.type)).not.toContain("message.dispatch");
+});
+
 it("offers Cite after a touch long press and follows selection handle changes", async () => {
   await page.viewport(1100, 780);
   const thread = threadWithHistory("touch-selection", 1);
@@ -2105,6 +2227,8 @@ it("offers Cite after a touch long press and follows selection handle changes", 
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   const answer = page.getByText("Answer 0 for touch-selection.");
   await expect.element(answer).toBeVisible();
+  // Let Chromium finish scrolling and move focus out of the composer before selecting.
+  await userEvent.click(answer);
   const reply = answer.element();
   const selection = window.getSelection()!;
   const touch = { pointerType: "touch", isPrimary: true, bubbles: true, cancelable: true };
