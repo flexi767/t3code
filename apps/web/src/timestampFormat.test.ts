@@ -47,6 +47,36 @@ it.each([
   },
 );
 
+it.each([
+  ["en-DE", "05.04.25"],
+  ["en-DE-u-nu-arab", "٠٥.٠٤.٢٥"],
+  ["en-TH-u-ca-gregory", "5/4/25"],
+  ["en-US", "4/5/2025"],
+])(
+  "uses the regional short date for older and upcoming messages in %s",
+  async (locale, expected) => {
+    using _zone = useTimeZone("Europe/Sofia");
+    vi.stubGlobal("window", { desktopBridge: { getSystemLocale: () => locale } });
+    vi.resetModules();
+    try {
+      const { formatDayAwareTimestamp, formatUpcomingTimestamp } =
+        await import("./timestampFormat");
+      const at = "2025-04-05T12:05:00.000Z";
+      const past = formatDayAwareTimestamp(at, "24-hour", Date.parse("2026-01-02T12:00:00Z"));
+      const future = formatUpcomingTimestamp(
+        at,
+        "24-hour",
+        Date.parse("2024-12-01T12:00:00Z"),
+        "Europe/Sofia",
+      );
+      expect(past.split(" ")[0]).toBe(expected);
+      expect(future).toBe(past);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it("localizes the day period while honoring the system clock and explicit 24-hour mode", async () => {
   using _zone = useTimeZone("UTC");
   vi.stubGlobal("window", { desktopBridge: { getSystemLocale: () => "en-US" } });

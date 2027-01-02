@@ -266,10 +266,11 @@ export function formatTimeOfDay(timeOfDay: string, timestampFormat: TimestampFor
 }
 
 const numericDateOptions: Intl.DateTimeFormatOptions = { month: "numeric", day: "numeric" };
-const numericDateWithYearOptions: Intl.DateTimeFormatOptions = {
-  ...numericDateOptions,
-  year: "numeric",
-};
+// A region override supplies the whole short pattern, including padding and year width.
+const numericDateWithYearOptions: Intl.DateTimeFormatOptions =
+  numericLocale !== timestampLocale
+    ? { dateStyle: "short" }
+    : { ...numericDateOptions, year: "numeric" };
 const numericDateFormatter = new Intl.DateTimeFormat(numericLocale, {
   ...numericDateOptions,
   timeZone: "UTC",
